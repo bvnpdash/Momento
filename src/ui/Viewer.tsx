@@ -31,6 +31,8 @@ export function Viewer({ list, start, from, context, onClose, onHide }: Props) {
   const [erasing, setErasing] = useState(false)
   const favourite = useStore((s) => Boolean(item) && s.meta.favourites.includes(item.id))
   const [burst, setBurst] = useState(0)
+  const [show, setShow] = useState(false)
+  const reduce = useStore((s) => s.meta.settings.reduceEffects)
   const stage = useRef<HTMLDivElement>(null)
   useBack(true, onClose)
   useEffect(() => { if (!item) onClose(); else if (item.id !== id) setId(item.id) }, [item?.id])
@@ -44,6 +46,14 @@ export function Viewer({ list, start, from, context, onClose, onHide }: Props) {
     el.animate([{ transform: `translate(${x}px,${y}px) scale(${scale})`, opacity: 0.4 }, { transform: 'none', opacity: 1 }], { duration: 280, easing: 'cubic-bezier(.2,.8,.2,1)' })
   }, [])
 
+  // Slideshow: advances every 3 seconds through photos, and stops at the end or at a video.
+  useEffect(() => {
+    if (!show || !item) return
+    if (item.kind === 'video' || index >= list.length - 1) { setShow(false); return }
+    const t = window.setTimeout(() => setId(list[index + 1].id), 3000)
+    return () => clearTimeout(t)
+  }, [show, index, item?.id])
+
   if (!item) return null
   const go = (step: number) => { const next = list[index + step]; if (next) setId(next.id) }
 
@@ -51,7 +61,7 @@ export function Viewer({ list, start, from, context, onClose, onHide }: Props) {
     <div role="dialog" aria-modal aria-label={item.name} className="fixed inset-0 z-30 bg-black text-white" data-theme="dark"
       onKeyDown={(e) => { if (e.key === 'ArrowLeft') go(-1); if (e.key === 'ArrowRight') go(1); if (e.key === 'Enter' && e.target === e.currentTarget) setChrome(!chrome) }} tabIndex={-1} ref={(el) => { if (el && !el.contains(document.activeElement)) el.focus() }}>
       <div ref={stage} className="absolute inset-0">
-        <Pager list={list} index={index} onStep={go} onTap={() => setChrome((c) => !c)} onDismiss={onClose} controls={chrome} />
+        <Pager list={list} index={index} onStep={(n) => { setShow(false); go(n) }} onTap={() => { setShow(false); setChrome((c) => !c) }} onDismiss={onClose} controls={chrome} />
       </div>
 
       {chrome && (
@@ -68,6 +78,7 @@ export function Viewer({ list, start, from, context, onClose, onHide }: Props) {
               <GlassDropdownMenu>
                 <GlassDropdownMenuTrigger asChild><GlassButton aria-label="More options" size="lg" className="w-12 !px-0"><More /></GlassButton></GlassDropdownMenuTrigger>
                 <GlassDropdownMenuContent align="end">
+                  <GlassDropdownMenuItem onSelect={() => { setShow(true); setChrome(false) }}>Slideshow</GlassDropdownMenuItem>
                   <GlassDropdownMenuItem onSelect={() => setInfo(true)}>View details</GlassDropdownMenuItem>
                   {!context.trash && <GlassDropdownMenuItem onSelect={() => setPicking(true)}>{context.album ? 'Move to album' : 'Add to album'}</GlassDropdownMenuItem>}
                   {context.album && <GlassDropdownMenuItem onSelect={() => { editAlbum(context.album!, { cover: item.id }); say('Album cover changed') }}>Use as cover</GlassDropdownMenuItem>}
@@ -240,6 +251,7 @@ function Video({ item, active, controls }: { item: MediaItem; active: boolean; c
   const [time, setTime] = useState(0)
   const [duration, setDuration] = useState(item.duration / 1000)
   const [volume, setVolume] = useState(100)
+  const reduce = useStore((s) => s.meta.settings.reduceEffects)
   const [failed, setFailed] = useState(false)
   useEffect(() => { if (!active) ref.current?.pause() }, [active])
   useEffect(() => { if (ref.current) { ref.current.volume = volume / 100; ref.current.muted = volume === 0 } }, [volume])
@@ -265,7 +277,7 @@ function Video({ item, active, controls }: { item: MediaItem; active: boolean; c
       )}
       {controls && !failed && (
         <div data-controls className="absolute inset-x-3 bottom-[calc(var(--bottom)+12px)]">
-          <GlassCard live className="!rounded-3xl !p-3">
+          <GlassCard live={!reduce} className="!rounded-3xl !p-3">
             <div className="flex items-center gap-3">
               <GlassButtonGroup aria-label="Playback">
                 <GlassButtonGroupItem aria-label={playing ? 'Pause' : 'Play'} onClick={toggle}>{playing ? <Pause /> : <Play />}</GlassButtonGroupItem>

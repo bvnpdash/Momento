@@ -30,7 +30,7 @@ export function Grid({ items, selection, onOpen, header, grouping }: Props) {
     o.observe(scroller.current!)
     return () => o.disconnect()
   }, [])
-  const layout = useMemo(() => layoutRows(items, { columns: settings.columns, gap: settings.gap, width: view.width, grouping: grouping ?? settings.grouping }), [items, settings.columns, settings.gap, settings.grouping, view.width, grouping])
+  const layout = useMemo(() => layoutRows(items, { columns: settings.columns, gap: settings.gap, width: view.width, grouping: grouping ?? settings.grouping, groupBy: settings.groupBy }), [items, settings.columns, settings.gap, settings.grouping, settings.groupBy, view.width, grouping])
   const from = view.top - view.offset
   const [start, end] = visibleRange(layout.rows, from - 600, from + view.height + 600)
 

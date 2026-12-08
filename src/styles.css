@@ -34,3 +34,7 @@ button:focus-visible { outline: 2px solid #3291ff; outline-offset: 2px; }
 @keyframes pop { from { transform: scale(0.4) } }
 @keyframes pulse { 50% { opacity: 0.55 } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* "Reduce glass effects": drops blur and heavy filters for smoother scrolling on mid-range phones. */
+:root[data-reduce='1'] * { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+:root[data-reduce='1'] .nav-card { background: var(--surface, rgba(40, 40, 40, 0.92)) !important; }

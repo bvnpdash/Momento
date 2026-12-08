@@ -9,7 +9,7 @@ import type { Settings } from '@/lib/types'
 import { Page, Sheet } from '@/ui/common'
 import { say } from '@/ui/actions'
 
-export const VERSION = '1.0.0'
+export const VERSION = '1.1.0'
 const set = (patch: Partial<Settings>) => update((m) => ({ settings: { ...m.settings, ...patch } }))
 const Section = ({ title, children }: { title: string; children: React.ReactNode }) => (
   <section className="mt-6"><h2 className="mb-2 text-xs font-semibold tracking-[0.14em] text-muted uppercase">{title}</h2><div className="space-y-4 rounded-2xl bg-surface p-4">{children}</div></section>
@@ -31,6 +31,8 @@ export function SettingsScreen({ onBack, onChangePin }: { onBack: () => void; on
           <div className="slider"><RangeSlider label="Thumbnail spacing" min={0} max={8} value={s.gap} onChange={(gap) => set({ gap })} /></div>
           <GlassSelect label="Sort order" className="w-full" value={s.sort} onValueChange={(v: string | null) => { if (v) set({ sort: v as Settings["sort"] }) }} options={[{ value: 'newest', label: 'Newest first' }, { value: 'oldest', label: 'Oldest first' }]} />
           <Switch label="Group by date" checked={s.grouping} onChange={(grouping) => set({ grouping })} />
+          {s.grouping && <GlassTabs aria-label="Group by" className="w-full justify-between" value={s.groupBy} onValueChange={(groupBy) => set({ groupBy })} options={[{ value: 'day', label: 'By day' }, { value: 'month', label: 'By month' }]} />}
+          <Switch label="Reduce glass effects (smoother scrolling)" checked={s.reduceEffects} onChange={(reduceEffects) => set({ reduceEffects })} />
           {isDevice && access !== 'full' && <GlassButton onClick={async () => { await native.requestAccess(); refresh() }}>Change photo access</GlassButton>}
         </Section>
         <Section title="Privacy">

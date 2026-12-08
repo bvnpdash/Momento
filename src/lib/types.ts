@@ -25,5 +25,7 @@ export type Settings = {
   grouping: boolean
   favSort: 'newest' | 'oldest'
   biometric: boolean
+  groupBy: 'day' | 'month'
+  reduceEffects: boolean
 }
 export type Meta = { favourites: string[]; albums: Album[]; trash: Trashed[]; hidden: string[]; recent: string[]; settings: Settings }

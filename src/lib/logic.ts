@@ -16,23 +16,33 @@ export function dayLabel(ms: number, now = Date.now()) {
   return d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'long', ...(sameYear ? {} : { year: 'numeric' }) })
 }
 
+export function monthLabel(ms: number, now = Date.now()) {
+  const d = new Date(ms)
+  const sameYear = d.getFullYear() === new Date(now).getFullYear()
+  return d.toLocaleDateString(undefined, { month: 'long', ...(sameYear ? {} : { year: 'numeric' }) })
+}
+
+export const TRASH_DAYS = 30
+export const daysLeft = (at: number, now = Date.now()) => Math.max(0, TRASH_DAYS - Math.floor((now - at) / 86400000))
+
 export type Row = { type: 'header'; key: string; label: string; ids: string[]; top: number; height: number } | { type: 'tiles'; key: string; items: MediaItem[]; top: number; height: number }
 
 /** Flattens a sorted list into positioned rows, so the grid can render only what is on screen. */
-export function layoutRows(items: readonly MediaItem[], o: { columns: number; width: number; gap: number; grouping: boolean }) {
+export function layoutRows(items: readonly MediaItem[], o: { columns: number; width: number; gap: number; grouping: boolean; groupBy?: 'day' | 'month' }) {
   const tile = (o.width - o.gap * (o.columns - 1)) / o.columns
   const rows: Row[] = []
   let top = 0
   const groups: MediaItem[][] = []
   let last = ''
   for (const item of items) {
-    const key = o.grouping ? new Date(item.date).toDateString() : 'all'
+    const d = new Date(item.date)
+    const key = o.grouping ? (o.groupBy === 'month' ? `${d.getFullYear()}-${d.getMonth()}` : d.toDateString()) : 'all'
     if (key !== last) { groups.push([]); last = key }
     groups[groups.length - 1].push(item)
   }
   for (const group of groups) {
     if (o.grouping) {
-      rows.push({ type: 'header', key: 'h' + group[0].id, label: dayLabel(group[0].date), ids: group.map((i) => i.id), top, height: 48 })
+      rows.push({ type: 'header', key: 'h' + group[0].id, label: o.groupBy === 'month' ? monthLabel(group[0].date) : dayLabel(group[0].date), ids: group.map((i) => i.id), top, height: 48 })
       top += 48
     }
     for (let i = 0; i < group.length; i += o.columns) {

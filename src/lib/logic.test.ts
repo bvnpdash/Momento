@@ -33,3 +33,20 @@ describe('smart albums', () => {
     expect(inSmartAlbum(item('1', { path: 'Download/', bucket: 'Download' }), 'downloads')).toBe(true)
   })
 })
+
+import { daysLeft, monthLabel } from './logic'
+describe('trash expiry and month grouping', () => {
+  it('counts down 30 days', () => {
+    const now = Date.now()
+    expect(daysLeft(now, now)).toBe(30)
+    expect(daysLeft(now - 10 * 86400000, now)).toBe(20)
+    expect(daysLeft(now - 45 * 86400000, now)).toBe(0)
+  })
+  it('groups by month', () => {
+    const mk = (id: string, t: number) => ({ id, uri: id, kind: 'image' as const, name: id, mime: 'image/jpeg', date: t, width: 1, height: 1, size: 1, duration: 0, bucket: '', path: '' })
+    const a = new Date(2026, 4, 3).getTime(), b = new Date(2026, 4, 20).getTime(), c = new Date(2026, 5, 1).getTime()
+    const { rows } = layoutRows([mk('1', c), mk('2', b), mk('3', a)], { columns: 3, width: 360, gap: 2, grouping: true, groupBy: 'month' })
+    expect(rows.filter((r) => r.type === 'header')).toHaveLength(2)
+    expect(monthLabel(a)).toMatch(/May/)
+  })
+})

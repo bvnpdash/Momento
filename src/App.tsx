@@ -8,7 +8,7 @@ import { isDevice, native } from '@/lib/bridge'
 import { useBack } from '@/lib/back'
 import { tap } from '@/lib/haptics'
 import { useLibrary } from '@/lib/library'
-import { sortItems } from '@/lib/logic'
+import { daysLeft, sortItems } from '@/lib/logic'
 import { deleteAlbum, editAlbum, refresh, removeFromAlbum, restore, setFavourite, setHidden, setState, update, useStore } from '@/lib/store'
 import type { MediaItem } from '@/lib/types'
 import { AlbumPicker, deleteForever, moveToTrash, say, shareItems } from '@/ui/actions'
@@ -40,6 +40,12 @@ function useTheme() {
   }, [theme])
 }
 
+function useReduceEffects() {
+  const on = useStore((s) => s.meta.settings.reduceEffects)
+  useEffect(() => { document.documentElement.dataset.reduce = on ? '1' : '' }, [on])
+  return on
+}
+
 function Permission() {
   const access = useStore((s) => s.access)
   const ask = async () => { await native.requestAccess().catch(() => {}); refresh() }
@@ -54,6 +60,7 @@ function Permission() {
 
 export function App() {
   useTheme()
+  const reduce = useReduceEffects()
   const { ready, access, loading, error, unlocked } = {
     ready: useStore((s) => s.ready), access: useStore((s) => s.access), loading: useStore((s) => s.loading), error: useStore((s) => s.error), unlocked: useStore((s) => s.unlocked),
   }
@@ -85,6 +92,8 @@ export function App() {
   const favourites = useMemo(() => { const f = new Set(meta.favourites); return sortItems(library.filter((i) => f.has(i.id)), meta.settings.favSort) }, [library, meta.favourites, meta.settings.favSort])
   const trashed = useMemo(() => { const by = new Map(items.map((i) => [i.id, i])); return meta.trash.flatMap((t) => by.get(t.id) ?? []) }, [items, meta.trash])
   const hidden = useMemo(() => { const h = new Set(meta.hidden), t = new Set(meta.trash.map((x) => x.id)); return sortItems(items.filter((i) => h.has(i.id) && !t.has(i.id)), meta.settings.sort) }, [items, meta.hidden, meta.trash, meta.settings.sort])
+  const expired = useMemo(() => { const old = new Set(meta.trash.filter((t) => daysLeft(t.at) === 0).map((t) => t.id)); return trashed.filter((i) => old.has(i.id)) }, [trashed, meta.trash])
+  const leftBy = useMemo(() => new Map(meta.trash.map((t) => [t.id, daysLeft(t.at)])), [meta.trash])
   const missing = meta.trash.filter((t) => !items.some((i) => i.id === t.id))
 
   const show = (next: Overlay) => { clear(); setOverlay(next) }
@@ -193,7 +202,7 @@ export function App() {
 
       {!overlay && ids.size === 0 && (
         <nav aria-label="Main" className="fixed bottom-[calc(var(--bottom)+10px)] left-1/2 z-10 -translate-x-1/2">
-          <GlassCard live className="nav-card !rounded-full !p-0">
+          <GlassCard live={!reduce} className="nav-card !rounded-full !p-0">
             <GlassTabs aria-label="Sections" size="lg" className="!bg-transparent" value={tab} onValueChange={(t) => { tap(); setTab(t) }}
               options={([['photos', 'Photos', I.Photos], ['albums', 'Albums', I.Albums], ['favourites', 'Favourites', I.Heart], ['search', 'Search', I.Search]] as const).map(([value, name, Icon]) => ({ value, label: <span className="flex flex-col items-center gap-px text-[10px] leading-3 [&_svg]:size-[18px]"><Icon />{name}</span> }))} />
           </GlassCard>
@@ -219,6 +228,13 @@ export function App() {
           <Grid grouping={false} items={trashed} selection={selection} onOpen={open(trashed, { trash: true })} header={
             <div className="px-4 pb-3">
               <p className="text-xs text-muted">This list belongs to MOMENTO and is not Android’s trash. Files stay on your device, visible to other apps, until you delete them permanently. Long-press to restore.</p>
+              {trashed.length > 0 && <p className="mt-2 text-xs text-muted">Items are kept here for 30 days. Fewest days left: {Math.min(...trashed.map((i) => leftBy.get(i.id) ?? 30))}.</p>}
+              {expired.length > 0 && (
+                <div className="mt-3 rounded-xl bg-surface p-3 text-xs">
+                  {expired.length} item{expired.length === 1 ? ' has' : 's have'} been here over 30 days.
+                  <button className="ml-2 min-h-11 underline" onClick={() => setErasing(expired)}>Delete them permanently</button>
+                </div>
+              )}
               {!trashed.length && <Empty icon={<I.Trash />} title="Nothing recently deleted" text="Items you delete in MOMENTO wait here." />}
               {missing.length > 0 && (
                 <div className="mt-3 rounded-xl bg-surface p-3 text-xs">
