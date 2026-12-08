@@ -10,7 +10,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
-      - run: pip install playwright && playwright install --with-deps chromium
+      - run: pip install playwright pillow && playwright install --with-deps chromium
       - run: npx vite build --mode e2e --outDir /tmp/e2e
       - shell: bash
         env: { NOSHOT: '1', DEBUG: '1' }
