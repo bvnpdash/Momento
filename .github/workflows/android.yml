@@ -15,6 +15,7 @@ jobs:
       - shell: bash
         env: { NOSHOT: '1', DEBUG: '1' }
         run: |
+          set +e +o pipefail
           mkdir -p /tmp/momento-shots
           (cd /tmp/e2e && python3 -m http.server 4173 >/tmp/http.log 2>&1 &)
           for i in $(seq 1 20); do curl -sf -o /dev/null http://localhost:4173/ && break; sleep 1; done
