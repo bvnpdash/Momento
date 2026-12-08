@@ -16,9 +16,12 @@ jobs:
         env: { NOSHOT: '1', DEBUG: '1' }
         run: |
           mkdir -p /tmp/momento-shots
-          (cd /tmp/e2e && python3 -m http.server 4173 --bind 127.0.0.1 &) && sleep 2
+          (cd /tmp/e2e && python3 -m http.server 4173 >/tmp/http.log 2>&1 &)
+          for i in $(seq 1 20); do curl -sf -o /dev/null http://localhost:4173/ && break; sleep 1; done
+          echo "server: $(curl -s -o /dev/null -w '%{http_code}' http://localhost:4173/)"
           python3 tests/e2e.py 2>&1 | tee /tmp/e2e.txt; code=${PIPESTATUS[0]}
           grep -E '^(PASS|FAIL|DEBUG|page errors)' /tmp/e2e.txt | while IFS= read -r line; do echo "::notice::${line:0:400}"; done
+          if [ "$code" != 0 ]; then tail -n 25 /tmp/e2e.txt | while IFS= read -r line; do echo "::error::${line:0:300}"; done; fi
           exit $code
       - if: failure()
         uses: actions/upload-artifact@v4
