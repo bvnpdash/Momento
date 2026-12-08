@@ -7,9 +7,10 @@ import { update, useStore } from '@/lib/store'
 import type { MediaItem } from '@/lib/types'
 import { Empty } from '@/ui/common'
 import { Grid, type Selection } from '@/ui/Grid'
-import { Albums, Calendar, Close, Photos, Search } from '@/ui/icons'
+import { Albums, Back, Calendar, Close, Photos, Search } from '@/ui/icons'
+import { IconButton } from '@/ui/common'
 
-export function SearchScreen({ library, selection, onOpen, query, setQuery }: { library: MediaItem[]; selection: Selection; onOpen: (list: MediaItem[], item: MediaItem, from: DOMRect) => void; query: string; setQuery: (q: string) => void }) {
+export function SearchScreen({ library, selection, onOpen, query, setQuery, onBack }: { onBack: () => void; library: MediaItem[]; selection: Selection; onOpen: (list: MediaItem[], item: MediaItem, from: DOMRect) => void; query: string; setQuery: (q: string) => void }) {
   const meta = useStore((s) => s.meta)
   const [reel, setReel] = useState(false)
   const [date, setDate] = useState(() => new Date().toLocaleDateString('en-CA'))
@@ -41,7 +42,7 @@ export function SearchScreen({ library, selection, onOpen, query, setQuery }: { 
 
   const header = (
     <div className="px-4 pt-[calc(var(--top)+16px)] pb-3">
-      <h1 className="title">Search</h1>
+      <div className="flex items-center gap-3"><IconButton label="Close search" onClick={onBack}><Back /></IconButton><h1 className="title">Search</h1></div>
       <div className="relative z-20 mt-4">
         <GlassSearch label="Search your library" placeholder="Name, album, month, year…" className="w-full" layers={layers} onAction={(item) => run(item.value)} />
       </div>

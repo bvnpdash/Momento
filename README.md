@@ -17,7 +17,7 @@ Node 22+, JDK 21, Android SDK 36: `npm ci && npm run android && cd android && ./
 
 ## How things behave
 - Albums, favourites, Recently Deleted and Hidden are MOMENTO's own records. Files are not moved.
-- Recently Deleted is not Android's trash and has no automatic expiry. "Delete permanently" removes the file.
+- Recently Deleted is MOMENTO's own list, not Android's trash. Items are kept 30 days, after which MOMENTO offers to delete them permanently; nothing is removed automatically. "Delete permanently" removes the file.
 - Hidden is a lock inside MOMENTO. Files are not encrypted and other apps can see them.
 - Set as wallpaper hands the photo to Android's chooser.
 - The debug APK is for testing. A Play Store release needs your own signing key.

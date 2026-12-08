@@ -2,9 +2,10 @@ import { useSyncExternalStore } from 'react'
 import { native, isDevice } from './bridge'
 import type { Access, MediaItem, Meta } from './types'
 
+const weak = typeof navigator !== 'undefined' && ((navigator.hardwareConcurrency ?? 8) <= 4 || ((navigator as unknown as { deviceMemory?: number }).deviceMemory ?? 8) <= 3)
 export const defaults: Meta = {
   favourites: [], albums: [], trash: [], hidden: [], recent: [],
-  settings: { theme: 'system', columns: 3, gap: 2, sort: 'newest', grouping: true, favSort: 'newest', biometric: true, groupBy: 'day', reduceEffects: false },
+  settings: { theme: 'system', columns: 3, gap: 2, sort: 'newest', grouping: true, favSort: 'newest', biometric: true, groupBy: 'day', reduceEffects: weak },
 }
 type State = { ready: boolean; access: Access; loading: boolean; error: string; items: MediaItem[]; meta: Meta; unlocked: boolean }
 let state: State = { ready: false, access: 'prompt', loading: true, error: '', items: [], meta: defaults, unlocked: false }

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as RPointerEvent } from 'react'
+import { memo, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as RPointerEvent } from 'react'
 import { GlassButton, GlassButtonGroup, GlassButtonGroupItem, GlassCard } from '@/components/liquid-glass'
 import { GlassDropdownMenu, GlassDropdownMenuContent, GlassDropdownMenuItem, GlassDropdownMenuTrigger } from '@/components/liquid-glass/glass-dropdown-menu'
 import { RangeSlider } from '@/components/liquid-glass/controls/RangeSlider'
@@ -10,7 +10,7 @@ import { tap } from '@/lib/haptics'
 import type { MediaItem } from '@/lib/types'
 import { AlbumPicker, deleteForever, moveToTrash, say, shareItems } from './actions'
 import { Confirm, IconButton, Sheet } from './common'
-import { Back, Heart, Mute, Pause, Play, Share, Volume, More } from './icons'
+import { Back, Heart, Mute, Pause, Play, Share, Volume, More, Pencil, Info } from './icons'
 import { useThumb } from './Thumb'
 
 export type ViewerContext = { album?: string; hidden?: boolean; trash?: boolean }
@@ -60,14 +60,16 @@ export function Viewer({ list, start, from, context, onClose, onHide }: Props) {
   return (
     <div role="dialog" aria-modal aria-label={item.name} className="fixed inset-0 z-30 bg-black text-white" data-theme="dark"
       onKeyDown={(e) => { if (e.key === 'ArrowLeft') go(-1); if (e.key === 'ArrowRight') go(1); if (e.key === 'Enter' && e.target === e.currentTarget) setChrome(!chrome) }} tabIndex={-1} ref={(el) => { if (el && !el.contains(document.activeElement)) el.focus() }}>
+      <button className="sr-only" aria-expanded={chrome} onClick={() => { setShow(false); setChrome((c) => !c) }}>{chrome ? 'Hide controls' : 'Show controls'}</button>
       <div ref={stage} className="absolute inset-0">
-        <Pager list={list} index={index} onStep={(n) => { setShow(false); go(n) }} onTap={() => { setShow(false); setChrome((c) => !c) }} onDismiss={onClose} controls={chrome} />
+        <Pager list={list} index={index} onStep={(n) => { setShow(false); go(n) }} onTap={() => { setShow(false); setChrome((c) => !c) }} onDismiss={onClose} onDetails={() => setInfo(true)} controls={chrome} />
       </div>
 
       {chrome && (
         <>
           <div className="fade absolute inset-x-0 top-0 flex items-center justify-between px-3 pt-[calc(var(--top)+8px)]">
             <IconButton label="Back" onClick={onClose}><Back /></IconButton>
+            {list.length > 1 && <span aria-label={`Item ${index + 1} of ${list.length}`} className="rounded-full bg-black/40 px-3 py-1 text-xs tabular-nums">{index + 1} / {list.length}</span>}
             <div className="flex gap-2">
               {!context.trash && (
                 <IconButton label={favourite ? 'Remove from favourites' : 'Add to favourites'} onClick={() => { tap(); setFavourite([item.id], !favourite); if (!favourite) setBurst((b) => b + 1) }}>
@@ -90,11 +92,15 @@ export function Viewer({ list, start, from, context, onClose, onHide }: Props) {
               </GlassDropdownMenu>
             </div>
           </div>
-          {item.kind === 'image' && (
-            <p className="fade pointer-events-none absolute inset-x-0 bottom-[calc(var(--bottom)+20px)] text-center text-xs text-white/80 [text-shadow:0_0_6px_#000]">
-              {new Date(item.date).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
-            </p>
-          )}
+          <div className="fade absolute inset-x-0 bottom-[calc(var(--bottom)+12px)] flex flex-col items-center gap-2">
+            {item.kind === 'image' && <p className="pointer-events-none text-xs text-white/80 [text-shadow:0_0_6px_#000]">{new Date(item.date).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</p>}
+            {!(item.kind === 'video') && (
+              <GlassButtonGroup aria-label="Photo actions" size="lg">
+                {!context.trash && <GlassButtonGroupItem onClick={() => native.edit({ uri: item.uri, mime: item.mime }).catch(() => say('No app can edit this photo'))}><span className="flex items-center gap-1.5"><Pencil />Edit</span></GlassButtonGroupItem>}
+                <GlassButtonGroupItem onClick={() => setInfo(true)}><span className="flex items-center gap-1.5"><Info />Details</span></GlassButtonGroupItem>
+              </GlassButtonGroup>
+            )}
+          </div>
         </>
       )}
 
@@ -122,15 +128,20 @@ export function Viewer({ list, start, from, context, onClose, onHide }: Props) {
 }
 
 type Pointers = Map<number, { x: number; y: number }>
-function Pager({ list, index, onStep, onTap, onDismiss, controls }: { list: MediaItem[]; index: number; onStep: (n: number) => void; onTap: () => void; onDismiss: () => void; controls: boolean }) {
+function Pager({ list, index, onStep, onTap, onDismiss, onDetails, controls }: { list: MediaItem[]; index: number; onStep: (n: number) => void; onTap: () => void; onDismiss: () => void; onDetails: () => void; controls: boolean }) {
   const [zoom, setZoom] = useState({ s: 1, x: 0, y: 0 })
   const [drag, setDrag] = useState({ x: 0, y: 0 })
   const [moving, setMoving] = useState(false)
   const pointers = useRef<Pointers>(new Map())
-  const g = useRef({ x: 0, y: 0, zoom, dist: 0, mid: { x: 0, y: 0 }, moved: false, axis: '', lastTap: 0, tapTimer: 0 })
+  const latest = useRef({ drag: { x: 0, y: 0 }, zoom: null as null | { s: number; x: number; y: number }, raf: 0 })
+  const flush = () => { const l = latest.current; l.raf = 0; setDrag(l.drag); if (l.zoom) setZoom(l.zoom) }
+  const queue = () => { if (!latest.current.raf) latest.current.raf = requestAnimationFrame(flush) }
+  const put = (d: { x: number; y: number }) => { latest.current.drag = d; queue() }
+  const putZoom = (z: { s: number; x: number; y: number }) => { latest.current.zoom = z; queue() }
+  const g = useRef({ x: 0, y: 0, zoom, dist: 0, mid: { x: 0, y: 0 }, moved: false, axis: '', dy: 0, lastTap: 0, tapTimer: 0 })
   const item = list[index]
-  useEffect(() => { setZoom({ s: 1, x: 0, y: 0 }); setDrag({ x: 0, y: 0 }) }, [item.id])
-  useEffect(() => () => clearTimeout(g.current.tapTimer), [])
+  useEffect(() => { latest.current.zoom = null; latest.current.drag = { x: 0, y: 0 }; setZoom({ s: 1, x: 0, y: 0 }); setDrag({ x: 0, y: 0 }) }, [item.id])
+  useEffect(() => () => { clearTimeout(g.current.tapTimer); cancelAnimationFrame(latest.current.raf) }, [])
 
   const clampZoom = (s: number, x: number, y: number) => {
     const scale = Math.min(8, Math.max(1, s))
@@ -148,7 +159,7 @@ function Pager({ list, index, onStep, onTap, onDismiss, controls }: { list: Medi
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
     const s = g.current
     if (pointers.current.size === 1) Object.assign(s, { x: e.clientX, y: e.clientY, zoom, moved: false, axis: '' })
-    else if (pointers.current.size === 2) { Object.assign(s, two(), { zoom, moved: true }); setDrag({ x: 0, y: 0 }) }
+    else if (pointers.current.size === 2) { Object.assign(s, two(), { zoom, moved: true }); put({ x: 0, y: 0 }) }
     setMoving(true)
   }
   const move = (e: RPointerEvent) => {
@@ -159,17 +170,18 @@ function Pager({ list, index, onStep, onTap, onDismiss, controls }: { list: Medi
       if (item.kind === 'video') return
       const now = two(), k = Math.min(8, Math.max(1, s.zoom.s * (now.dist / s.dist))) / s.zoom.s
       // Keeps the point between the fingers under the fingers.
-      setZoom(clampZoom(s.zoom.s * k, now.mid.x - (s.mid.x - s.zoom.x) * k, now.mid.y - (s.mid.y - s.zoom.y) * k))
+      putZoom(clampZoom(s.zoom.s * k, now.mid.x - (s.mid.x - s.zoom.x) * k, now.mid.y - (s.mid.y - s.zoom.y) * k))
       return
     }
     const dx = e.clientX - s.x, dy = e.clientY - s.y
+    s.dy = dy
     if (Math.hypot(dx, dy) > 8) s.moved = true
     if (!s.moved) return
-    if (zoom.s > 1) setZoom(clampZoom(zoom.s, s.zoom.x + dx, s.zoom.y + dy))
+    if (s.zoom.s > 1) putZoom(clampZoom(s.zoom.s, s.zoom.x + dx, s.zoom.y + dy))
     else {
       s.axis ||= Math.abs(dx) > Math.abs(dy) ? 'x' : 'y'
       const edge = (dx > 0 && index === 0) || (dx < 0 && index === list.length - 1)
-      setDrag(s.axis === 'x' ? { x: edge ? dx * 0.3 : dx, y: 0 } : { x: 0, y: Math.max(0, dy) })
+      put(s.axis === 'x' ? { x: edge ? dx * 0.3 : dx, y: 0 } : { x: 0, y: Math.max(0, dy) })
     }
   }
   const up = (e: RPointerEvent) => {
@@ -177,24 +189,30 @@ function Pager({ list, index, onStep, onTap, onDismiss, controls }: { list: Medi
     const s = g.current
     if (pointers.current.size === 1) {
       const [p] = [...pointers.current.values()]
-      Object.assign(s, { x: p.x, y: p.y, zoom, moved: true })
+      Object.assign(s, { x: p.x, y: p.y, zoom: latest.current.zoom ?? zoom, moved: true })
       return
     }
     setMoving(false)
-    if (e.type === 'pointercancel') return setDrag({ x: 0, y: 0 })
+    cancelAnimationFrame(latest.current.raf); latest.current.raf = 0
+    const drag = latest.current.drag, z = latest.current.zoom ?? zoom
+    if (latest.current.zoom) setZoom(latest.current.zoom)
+    latest.current.zoom = null
+    if (e.type === 'pointercancel') { latest.current.drag = { x: 0, y: 0 }; return setDrag({ x: 0, y: 0 }) }
     if (!s.moved) {
       const now = Date.now()
       clearTimeout(s.tapTimer)
       if (now - s.lastTap < 280 && item.kind === 'image') {
         s.lastTap = 0
         const c = center({ x: e.clientX, y: e.clientY })
-        setZoom(zoom.s > 1 ? { s: 1, x: 0, y: 0 } : clampZoom(2.5, -c.x * 1.5, -c.y * 1.5))
+        setZoom(z.s > 1 ? { s: 1, x: 0, y: 0 } : clampZoom(2.5, -c.x * 1.5, -c.y * 1.5))
       } else {
         s.lastTap = now
         s.tapTimer = window.setTimeout(onTap, item.kind === 'image' ? 280 : 0)
       }
     } else if (s.axis === 'x' && Math.abs(drag.x) > innerWidth * 0.18) onStep(drag.x < 0 ? 1 : -1)
     else if (s.axis === 'y' && drag.y > 120) onDismiss()
+    else if (s.axis === 'y' && s.dy < -120 && z.s <= 1) onDetails()
+    latest.current.drag = { x: 0, y: 0 }
     setDrag({ x: 0, y: 0 })
   }
 
@@ -204,10 +222,10 @@ function Pager({ list, index, onStep, onTap, onDismiss, controls }: { list: Medi
         const it = list[index + o]
         if (!it) return null
         return (
-          <div key={it.id} aria-hidden={o !== 0} className={`absolute inset-0 ${moving ? '' : 'transition-transform duration-200'}`} style={{ transform: `translate(calc(${o * 100}% + ${o * 16 + drag.x}px), ${drag.y}px)` }}>
+          <div key={it.id} aria-hidden={o !== 0} className={`absolute inset-0 ${moving ? '' : 'transition-transform duration-200'}`} style={{ willChange: 'transform', transform: `translate(calc(${o * 100}% + ${o * 16 + drag.x}px), ${drag.y}px)` }}>
             {it.kind === 'video'
               ? <Video item={it} active={o === 0} controls={controls} />
-              : <Photo item={it} zoom={o === 0 ? zoom : undefined} moving={moving} />}
+              : <Photo item={it} active={o === 0} zoom={o === 0 ? zoom : undefined} moving={moving} />}
           </div>
         )
       })}
@@ -216,19 +234,20 @@ function Pager({ list, index, onStep, onTap, onDismiss, controls }: { list: Medi
 }
 
 /** Thumbnail first, then a screen-sized copy, then the original once the viewer zooms in. */
-function Photo({ item, zoom, moving }: { item: MediaItem; zoom?: { s: number; x: number; y: number }; moving: boolean }) {
+const Photo = memo(function Photo({ item, active, zoom, moving }: { item: MediaItem; active: boolean; zoom?: { s: number; x: number; y: number }; moving: boolean }) {
   const thumb = useThumb(item)
   const [screen, setScreen] = useState('')
   const [full, setFull] = useState('')
   const [failed, setFailed] = useState(false)
   const zoomed = (zoom?.s ?? 1) > 1.4
   useEffect(() => {
+    if (!active && !screen) return
     let live = true
     if (item.mime === 'image/gif') setScreen(fileUrl(item.uri))
     else native.preview({ uri: item.uri, size: Math.min(2560, Math.round(Math.max(innerWidth, innerHeight) * devicePixelRatio)) })
       .then(({ path }) => { if (live) setScreen(fileUrl(path)) }).catch(() => { if (live) setFailed(true) })
     return () => { live = false }
-  }, [item.uri])
+  }, [item.uri, active])
   useEffect(() => {
     if (!zoomed || full || item.mime === 'image/gif') return
     let live = true
@@ -240,11 +259,11 @@ function Photo({ item, zoom, moving }: { item: MediaItem; zoom?: { s: number; x:
   return (
     <img src={(zoomed && full) || screen || thumb.src} alt={item.name} draggable={false}
       className={`size-full object-contain ${moving ? '' : 'transition-transform duration-200'}`}
-      style={zoom && { transform: `translate(${zoom.x}px,${zoom.y}px) scale(${zoom.s})` }} />
+      style={zoom && { transform: `translate(${zoom.x}px,${zoom.y}px) scale(${zoom.s})`, willChange: 'transform' }} />
   )
-}
+})
 
-function Video({ item, active, controls }: { item: MediaItem; active: boolean; controls: boolean }) {
+const Video = memo(function Video({ item, active, controls }: { item: MediaItem; active: boolean; controls: boolean }) {
   const thumb = useThumb(item)
   const ref = useRef<HTMLVideoElement>(null)
   const [playing, setPlaying] = useState(false)
@@ -292,4 +311,4 @@ function Video({ item, active, controls }: { item: MediaItem; active: boolean; c
       )}
     </div>
   )
-}
+})

@@ -12,6 +12,7 @@ export interface Native {
   cancel(o: { requestId: string }): Promise<void>
   share(o: { uris: string[]; mime: string }): Promise<void>
   openWith(o: { uri: string; mime: string }): Promise<void>
+  edit(o: { uri: string; mime: string }): Promise<void>
   setWallpaper(o: { uri: string; mime: string }): Promise<void>
   remove(o: { uris: string[] }): Promise<{ deleted: boolean }>
   pinStatus(): Promise<{ hasPin: boolean; biometric: boolean }>

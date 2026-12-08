@@ -19,7 +19,7 @@ BRIDGE = r"""
     access: async()=>({access:'full'}), requestAccess: async()=>({access:'full'}), openAppSettings: async()=>{},
     list: async({offset,limit})=>({items:items.slice(offset,offset+limit)}),
     thumbnail: async({id})=>({path:pic(Number(id),240,240)}), preview: async({uri})=>({path:pic(num(uri),900,1200)}), cancel: async()=>{},
-    share: async o=>log('share',o), openWith: async()=>{}, setWallpaper: async o=>log('wallpaper',o),
+    share: async o=>log('share',o), openWith: async()=>{}, setWallpaper: async o=>log('wallpaper',o), edit: async o=>log('edit',o),
     remove: async({uris})=>{ log('remove',uris); items=items.filter(i=>!uris.includes(i.uri)); return {deleted:true} },
     pinStatus: async()=>({hasPin:!!pin,biometric:false}), setPin: async o=>{pin=o.pin}, checkPin: async o=>({ok:o.pin===pin,waitSeconds:0}),
     biometricAuth: async()=>({ok:false}), setSecure: async()=>{}, addListener: async()=>({remove(){}}),
@@ -28,7 +28,15 @@ BRIDGE = r"""
 """
 results, errors = [], []
 page = []
+async def dismiss():
+    # Isolation: close anything left open by the previous test; reload if it will not close.
+    for _ in range(3):
+        if not await page[0].get_by_role('dialog').count(): return
+        await page[0].keyboard.press('Escape'); await page[0].wait_for_timeout(250)
+    if await page[0].get_by_role('dialog').count():
+        await page[0].reload(); await page[0].locator('.tile').first.wait_for()
 async def check(name, fn):
+    await dismiss()
     try:
         await fn(); results.append(('PASS', name))
     except Exception as e:
@@ -56,13 +64,20 @@ async def main():
             await tiles.first.click(); d = pg.get_by_role('dialog', name='IMG_1000.jpg'); await d.wait_for(); await pg.wait_for_timeout(500)
             await pg.mouse.click(195,420); await btn('Add to favourites').click(); await pg.wait_for_timeout(500); await shot('02-viewer')
             await btn('More options').click(); await pg.get_by_role('menuitem', name='View details').click(); await pg.get_by_text('3000 × 4000').wait_for(); await shot('03-details')
-            await pg.keyboard.press('Escape'); await pg.wait_for_timeout(300)
+            await pg.mouse.click(195,60); await pg.wait_for_timeout(300); assert not await pg.get_by_role('dialog', name='Details').count()
             await pg.mouse.move(320,420); await pg.mouse.down(); await pg.mouse.move(60,422,steps=8); await pg.mouse.up()
             await pg.get_by_role('dialog', name='IMG_1001.jpg').wait_for()
             await pg.wait_for_timeout(400); await pg.mouse.dblclick(195,420); await pg.wait_for_timeout(400)
             assert 'scale(2.5)' in (await pg.get_by_role('img', name='IMG_1001.jpg').get_attribute('style'))
             await btn('Share').click(); await btn('Back').click(); await tiles.first.wait_for()
         await check('viewer: favourite, details, swipe, double-tap zoom, share, back', viewer)
+        async def bar():
+            await tiles.first.click(); await pg.get_by_role('dialog').wait_for(); await pg.wait_for_timeout(500); await pg.mouse.click(195,420)
+            await btn('Edit').click(); assert any(c[0]=='edit' for c in await pg.evaluate('window.__calls'))
+            await btn('Details').click(); await pg.get_by_text('3000 × 4000').wait_for(); await pg.mouse.click(195,60); await pg.wait_for_timeout(300)
+            await pg.mouse.move(195,600); await pg.mouse.down(); await pg.mouse.move(195,380,steps=8); await pg.mouse.up(); await pg.get_by_text('3000 × 4000').wait_for()
+            await pg.mouse.click(195,60); await btn('Back').click()
+        await check('viewer bottom bar: Edit, Details, swipe-up details', bar)
         async def select():
             box = await tiles.nth(1).bounding_box(); await pg.mouse.move(box['x']+30, box['y']+30); await pg.mouse.down(); await pg.wait_for_timeout(600); await pg.mouse.up()
             await tiles.nth(2).click(); await pg.get_by_text('2 selected').wait_for(); await pg.wait_for_timeout(700); await shot('04-selection')
@@ -82,7 +97,7 @@ async def main():
             await pg.reload(); await tiles.first.wait_for(); await nav('Favourites'); await pg.wait_for_timeout(300); assert await tiles.count() == 1
         await check('favourites persist across reload', favs)
         async def search():
-            await nav('Search'); f = pg.get_by_role('combobox').first; await f.click(); await f.fill('videos'); await pg.wait_for_timeout(800)
+            await btn('Search', exact=True).click(); f = pg.get_by_role('combobox').first; await f.click(); await f.fill('videos'); await pg.wait_for_timeout(800)
             await pg.get_by_role('option', name='Show 1 result').click(); await pg.get_by_text('1 result', exact=True).wait_for()
             await pg.wait_for_timeout(800); await shot('08-search'); assert await tiles.count() == 1
         await check('search by media type with GlassSearch', search)
@@ -114,4 +129,5 @@ async def main():
         await b.close()
     for r in results: print(*r)
     print('page errors:', len(errors)); [print('  ', e[:300]) for e in errors[:8]]
+    sys.exit(1 if any(r[0] == 'FAIL' for r in results) else 0)
 asyncio.run(main())

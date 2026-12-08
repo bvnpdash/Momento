@@ -425,6 +425,13 @@ public class MomentoPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void edit(PluginCall call) {
+        Intent intent = new Intent(Intent.ACTION_EDIT).setDataAndType(Uri.parse(call.getString("uri", "")), call.getString("mime", "image/*"));
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+        start(call, intent, "Edit with");
+    }
+
+    @PluginMethod
     public void setWallpaper(PluginCall call) {
         Intent intent = new Intent(Intent.ACTION_ATTACH_DATA).addCategory(Intent.CATEGORY_DEFAULT)
                 .setDataAndType(Uri.parse(call.getString("uri", "")), call.getString("mime", "image/*"));

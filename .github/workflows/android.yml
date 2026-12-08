@@ -3,6 +3,22 @@ on: [push, workflow_dispatch]
 permissions:
   contents: write
 jobs:
+  e2e:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: pip install playwright && playwright install --with-deps chromium
+      - run: npx vite build --mode e2e --outDir /tmp/e2e
+      - run: |
+          mkdir -p /tmp/momento-shots
+          (cd /tmp/e2e && python3 -m http.server 4173 --bind 127.0.0.1 &) && sleep 2
+          python3 tests/e2e.py
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with: { name: e2e-screenshots, path: /tmp/momento-shots }
   apk:
     runs-on: ubuntu-24.04
     steps:
