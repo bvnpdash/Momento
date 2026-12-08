@@ -6,6 +6,7 @@ import android.app.PendingIntent;
 import android.app.RecoverableSecurityException;
 import android.content.ClipData;
 import android.content.ContentResolver;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -21,6 +22,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.CancellationSignal;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.MediaStore;
@@ -45,6 +47,8 @@ import com.getcapacitor.annotation.PermissionCallback;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.IOException;
+import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -422,6 +426,42 @@ public class MomentoPlugin extends Plugin {
         Intent intent = new Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(call.getString("uri", "")), call.getString("mime", "*/*"));
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         start(call, intent, "Open with");
+    }
+
+    /** Writes an edited JPEG as a new picture in Pictures/MOMENTO. The original is never touched. */
+    @PluginMethod
+    public void saveImage(PluginCall call) {
+        if (Build.VERSION.SDK_INT < 29) { call.reject("Saving edits needs Android 10 or newer"); return; }
+        final String data = call.getString("data", "");
+        final String name = call.getString("name", "MOMENTO-edit.jpg");
+        io.execute(() -> {
+            ContentResolver resolver = getContext().getContentResolver();
+            Uri uri = null;
+            try {
+                byte[] bytes = android.util.Base64.decode(data, android.util.Base64.DEFAULT);
+                if (bytes.length == 0) throw new IOException("empty image");
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.Images.Media.DISPLAY_NAME, name);
+                values.put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
+                values.put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/MOMENTO");
+                values.put(MediaStore.Images.Media.IS_PENDING, 1);
+                uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+                if (uri == null) throw new IOException("could not create the file");
+                try (OutputStream out = resolver.openOutputStream(uri)) {
+                    if (out == null) throw new IOException("could not open the file");
+                    out.write(bytes);
+                }
+                ContentValues done = new ContentValues();
+                done.put(MediaStore.Images.Media.IS_PENDING, 0);
+                resolver.update(uri, done, null, null);
+                JSObject result = new JSObject();
+                result.put("uri", uri.toString());
+                call.resolve(result);
+            } catch (Exception e) {
+                if (uri != null) { try { resolver.delete(uri, null, null); } catch (Exception ignored) { } }
+                call.reject("Could not save the edited photo", e);
+            }
+        });
     }
 
     @PluginMethod

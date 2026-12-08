@@ -9,6 +9,7 @@ import { editAlbum, removeFromAlbum, setFavourite, setHidden, useStore } from '@
 import { tap } from '@/lib/haptics'
 import type { MediaItem } from '@/lib/types'
 import { AlbumPicker, deleteForever, moveToTrash, say, shareItems } from './actions'
+import { Editor } from './Editor'
 import { Confirm, IconButton, Sheet } from './common'
 import { Back, Heart, Mute, Pause, Play, Share, Volume, More, Pencil, Info } from './icons'
 import { useThumb } from './Thumb'
@@ -25,8 +26,10 @@ export function Viewer({ list, start, from, context, onClose, onHide }: Props) {
   if (index < 0) index = Math.min(lastIndex.current, list.length - 1)
   lastIndex.current = index
   const item = list[index]
+  const canEdit = item.kind === 'image' && item.mime !== 'image/gif' && !context.trash && !context.hidden
   const [chrome, setChrome] = useState(false)
   const [info, setInfo] = useState(false)
+  const [editing, setEditing] = useState(false)
   const [picking, setPicking] = useState(false)
   const [erasing, setErasing] = useState(false)
   const favourite = useStore((s) => Boolean(item) && s.meta.favourites.includes(item.id))
@@ -85,6 +88,7 @@ export function Viewer({ list, start, from, context, onClose, onHide }: Props) {
                   {!context.trash && <GlassDropdownMenuItem onSelect={() => setPicking(true)}>{context.album ? 'Move to album' : 'Add to album'}</GlassDropdownMenuItem>}
                   {context.album && <GlassDropdownMenuItem onSelect={() => { editAlbum(context.album!, { cover: item.id }); say('Album cover changed') }}>Use as cover</GlassDropdownMenuItem>}
                   {context.album && <GlassDropdownMenuItem onSelect={() => removeFromAlbum(context.album!, [item.id])}>Remove from album</GlassDropdownMenuItem>}
+                  {item.kind === 'image' && !context.trash && <GlassDropdownMenuItem onSelect={() => native.edit({ uri: item.uri, mime: item.mime }).catch(() => say('No app can edit this photo'))}>Edit in another app</GlassDropdownMenuItem>}
                   {item.kind === 'image' && <GlassDropdownMenuItem onSelect={() => native.setWallpaper({ uri: item.uri, mime: item.mime }).catch(() => say('No app can set this as wallpaper'))}>Set as wallpaper</GlassDropdownMenuItem>}
                   {!context.trash && <GlassDropdownMenuItem onSelect={() => (context.hidden ? setHidden([item.id], false) : onHide([item]))}>{context.hidden ? 'Unhide' : 'Hide'}</GlassDropdownMenuItem>}
                   <GlassDropdownMenuItem destructive onSelect={() => (context.trash || context.hidden ? setErasing(true) : moveToTrash([item]))}>{context.trash || context.hidden ? 'Delete permanently' : 'Delete'}</GlassDropdownMenuItem>
@@ -96,13 +100,15 @@ export function Viewer({ list, start, from, context, onClose, onHide }: Props) {
             {item.kind === 'image' && <p className="pointer-events-none text-xs text-white/80 [text-shadow:0_0_6px_#000]">{new Date(item.date).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</p>}
             {!(item.kind === 'video') && (
               <GlassButtonGroup aria-label="Photo actions" size="lg">
-                {!context.trash && <GlassButtonGroupItem onClick={() => native.edit({ uri: item.uri, mime: item.mime }).catch(() => say('No app can edit this photo'))}><span className="flex items-center gap-1.5"><Pencil />Edit</span></GlassButtonGroupItem>}
+                {canEdit && <GlassButtonGroupItem onClick={() => setEditing(true)}><span className="flex items-center gap-1.5"><Pencil />Edit</span></GlassButtonGroupItem>}
                 <GlassButtonGroupItem onClick={() => setInfo(true)}><span className="flex items-center gap-1.5"><Info />Details</span></GlassButtonGroupItem>
               </GlassButtonGroup>
             )}
           </div>
         </>
       )}
+
+      {editing && <Editor item={item} onClose={() => setEditing(false)} />}
 
       {info && (
         <Sheet title="Details" onClose={() => setInfo(false)}>

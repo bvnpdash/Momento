@@ -1,4 +1,4 @@
-import asyncio, sys
+import asyncio, os, sys
 from playwright.async_api import async_playwright
 
 BRIDGE = r"""
@@ -19,7 +19,7 @@ BRIDGE = r"""
     access: async()=>({access:'full'}), requestAccess: async()=>({access:'full'}), openAppSettings: async()=>{},
     list: async({offset,limit})=>({items:items.slice(offset,offset+limit)}),
     thumbnail: async({id})=>({path:pic(Number(id),240,240)}), preview: async({uri})=>({path:pic(num(uri),900,1200)}), cancel: async()=>{},
-    share: async o=>log('share',o), openWith: async()=>{}, setWallpaper: async o=>log('wallpaper',o), edit: async o=>log('edit',o),
+    share: async o=>log('share',o), openWith: async()=>{}, setWallpaper: async o=>log('wallpaper',o), edit: async o=>log('edit',o), saveImage: async o=>log('save',{name:o.name,len:o.data.length,data:o.data}),
     remove: async({uris})=>{ log('remove',uris); items=items.filter(i=>!uris.includes(i.uri)); return {deleted:true} },
     pinStatus: async()=>({hasPin:!!pin,biometric:false}), setPin: async o=>{pin=o.pin}, checkPin: async o=>({ok:o.pin===pin,waitSeconds:0}),
     biometricAuth: async()=>({ok:false}), setSecure: async()=>{}, addListener: async()=>({remove(){}}),
@@ -36,6 +36,8 @@ async def dismiss():
     if await page[0].get_by_role('dialog').count():
         await page[0].reload(); await page[0].locator('.tile').first.wait_for()
 async def check(name, fn):
+    only = os.environ.get('ONLY')
+    if only and not any(k in name for k in only.split(',')): return
     await dismiss()
     try:
         await fn(); results.append(('PASS', name))
@@ -73,11 +75,30 @@ async def main():
         await check('viewer: favourite, details, swipe, double-tap zoom, share, back', viewer)
         async def bar():
             await tiles.first.click(); await pg.get_by_role('dialog').wait_for(); await pg.wait_for_timeout(500); await pg.mouse.click(195,420)
-            await btn('Edit').click(); assert any(c[0]=='edit' for c in await pg.evaluate('window.__calls'))
+            await btn('Edit').click(); ed = pg.get_by_role('dialog', name='Edit photo'); await ed.wait_for(); await btn('Cancel').click(); await ed.wait_for(state='hidden')
             await btn('Details').click(); await pg.get_by_text('3000 × 4000').wait_for(); await pg.mouse.click(195,60); await pg.wait_for_timeout(300)
             await pg.mouse.move(195,600); await pg.mouse.down(); await pg.mouse.move(195,380,steps=8); await pg.mouse.up(); await pg.get_by_text('3000 × 4000').wait_for()
             await pg.mouse.click(195,60); await btn('Back').click()
         await check('viewer bottom bar: Edit, Details, swipe-up details', bar)
+        async def editor():
+            await tiles.first.click(); await pg.get_by_role('dialog').wait_for(); await pg.wait_for_timeout(500); await pg.mouse.click(195,420)
+            await btn('Edit').click(); ed = pg.get_by_role('dialog', name='Edit photo'); await ed.wait_for()
+            await pg.locator('canvas[aria-label="Photo preview"]').wait_for()
+            save = btn('Save copy'); assert await save.is_disabled(), 'save should wait for an edit'
+            await btn('Rotate right').click(); await pg.get_by_role('button', name='1:1', exact=True).click()
+            box = await pg.get_by_test_id('crop-box').bounding_box(); assert abs(box['width']-box['height']) < 2, box
+            await pg.get_by_role('tab', name='Filters').click(); await pg.get_by_role('button', name='Mono', exact=True).click()
+            await pg.get_by_role('tab', name='Adjust').click(); await pg.get_by_label('Brightness').fill('30')
+            assert await save.is_enabled(); await save.click(); await ed.wait_for(state='hidden')
+            calls = await pg.evaluate('window.__calls'); assert any(c[0]=='save' and c[1]['len'] > 1000 for c in calls), calls
+            import base64, io
+            from PIL import Image, ImageChops
+            shot = [c for c in calls if c[0]=='save'][-1][1]; im = Image.open(io.BytesIO(base64.b64decode(shot['data']))).convert('RGB')
+            assert im.width == im.height, f'not square: {im.size}'
+            r, g, b = im.split(); assert ImageChops.difference(r, g).getextrema()[1] < 4, 'Mono filter was not applied'
+            assert shot['name'].endswith('.jpg') and '-edited-' in shot['name'], shot['name']
+            await btn('Back').click()
+        await check('editor: rotate, 1:1 crop, filter, adjust, save a copy', editor)
         async def select():
             box = await tiles.nth(1).bounding_box(); await pg.mouse.move(box['x']+30, box['y']+30); await pg.mouse.down(); await pg.wait_for_timeout(600); await pg.mouse.up()
             await tiles.nth(2).click(); await pg.get_by_text('2 selected').wait_for(); await pg.wait_for_timeout(700); await shot('04-selection')
