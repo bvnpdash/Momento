@@ -21,8 +21,9 @@ jobs:
           for i in $(seq 1 20); do curl -sf -o /dev/null http://localhost:4173/ && break; sleep 1; done
           echo "server: $(curl -s -o /dev/null -w '%{http_code}' http://localhost:4173/)"
           python3 tests/e2e.py 2>&1 | tee /tmp/e2e.txt; code=${PIPESTATUS[0]}
-          grep -E '^(PASS|FAIL|DEBUG|page errors)' /tmp/e2e.txt | while IFS= read -r line; do echo "::notice::${line:0:400}"; done
-          if [ "$code" != 0 ]; then tail -n 25 /tmp/e2e.txt | while IFS= read -r line; do echo "::error::${line:0:300}"; done; fi
+          echo "::notice::$(grep -E '^(PASS|FAIL)' /tmp/e2e.txt | cut -c1-70 | head -20 | tr '\n' ';')"
+          first=$(grep -m1 -A6 '^FAIL' /tmp/e2e.txt | cut -c1-260 | tr '\n' '|')
+          [ -n "$first" ] && echo "::error::${first:0:1400}"
           exit $code
       - if: failure()
         uses: actions/upload-artifact@v4
