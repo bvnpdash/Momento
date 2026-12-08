@@ -64,3 +64,40 @@ export function dragCrop(c: Crop, handle: Handle, dx: number, dy: number, lock: 
   const w = clamp(Math.abs(px - ax), Math.min(MIN_CROP, room), room), h = w / k
   return { x: left ? ax - w : ax, y: top ? ay - h : ay, w, h }
 }
+
+/** Pixel-level tone controls. CSS filters cannot do highlights, shadows or sharpening, so these work on the pixels. */
+export type Tone = { exposure: number; highlights: number; shadows: number; sharpness: number }
+export const NO_TONE: Tone = { exposure: 0, highlights: 0, shadows: 0, sharpness: 0 }
+export const hasTone = (t: Tone) => t.exposure !== 0 || t.highlights !== 0 || t.shadows !== 0 || t.sharpness !== 0
+
+/** Exposure is ±1 stop. Shadows and highlights lift or pull the dark and bright parts by brightness, and leave the middle alone. */
+export function applyTone(px: Uint8ClampedArray, t: Tone) {
+  if (!t.exposure && !t.highlights && !t.shadows) return
+  const gain = Math.pow(2, t.exposure / 100)
+  const shift = new Float32Array(256)
+  for (let y = 0; y < 256; y++) {
+    const v = y / 255
+    shift[y] = ((t.shadows * (1 - v) * (1 - v) + t.highlights * v * v) * 0.4 * 255) / 100
+  }
+  for (let i = 0; i < px.length; i += 4) {
+    const r = px[i] * gain, g = px[i + 1] * gain, b = px[i + 2] * gain
+    const d = shift[Math.min(255, Math.max(0, Math.round(0.299 * r + 0.587 * g + 0.114 * b)))]
+    px[i] = r + d; px[i + 1] = g + d; px[i + 2] = b + d // a Uint8ClampedArray clamps for us
+  }
+}
+
+/** Unsharp mask against the four neighbours. Edges are left alone, and so is alpha. */
+export function applySharpen(px: Uint8ClampedArray, w: number, h: number, amount: number) {
+  if (amount <= 0 || w < 3 || h < 3) return
+  const k = (amount / 100) * 1.2
+  const src = new Uint8ClampedArray(px)
+  for (let y = 1; y < h - 1; y++)
+    for (let x = 1; x < w - 1; x++) {
+      const i = (y * w + x) * 4
+      for (let c = 0; c < 3; c++) {
+        const j = i + c
+        const mean = (src[j - 4] + src[j + 4] + src[j - w * 4] + src[j + w * 4]) / 4
+        px[j] = src[j] + k * (src[j] - mean)
+      }
+    }
+}

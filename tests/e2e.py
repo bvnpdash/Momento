@@ -19,7 +19,7 @@ BRIDGE = r"""
     access: async()=>({access:'full'}), requestAccess: async()=>({access:'full'}), openAppSettings: async()=>{},
     list: async({offset,limit})=>({items:items.slice(offset,offset+limit)}),
     thumbnail: async({id})=>({path:pic(Number(id),240,240)}), preview: async({uri})=>({path:pic(num(uri),900,1200)}), cancel: async()=>{},
-    share: async o=>log('share',o), openWith: async()=>{}, setWallpaper: async o=>log('wallpaper',o), edit: async o=>log('edit',o), saveImage: async o=>log('save',{name:o.name,len:o.data.length,data:o.data}),
+    share: async o=>log('share',o), openWith: async()=>{}, setWallpaper: async o=>log('wallpaper',o), edit: async o=>log('edit',o), saveImage: async o=>log('save',{name:o.name,len:o.data.length,data:o.data,taken:o.taken}),
     remove: async({uris})=>{ log('remove',uris); items=items.filter(i=>!uris.includes(i.uri)); return {deleted:true} },
     pinStatus: async()=>({hasPin:!!pin,biometric:false}), setPin: async o=>{pin=o.pin}, checkPin: async o=>({ok:o.pin===pin,waitSeconds:0}),
     biometricAuth: async()=>({ok:false}), setSecure: async()=>{}, addListener: async()=>({remove(){}}),
@@ -44,6 +44,9 @@ async def check(name, fn):
     except Exception as e:
         results.append(('FAIL', name + ' :: ' + str(e)[:600]))
         await page[0].screenshot(path=f'/tmp/momento-shots/fail-{len(results)}.png')
+        if os.environ.get('DEBUG'):
+            info = await page[0].evaluate("({dialogs: document.querySelectorAll('[role=dialog]').length, nav: !!document.querySelector('nav'), radios: [...document.querySelectorAll('nav [role=radio]')].map(r=>r.getAttribute('aria-label')||r.textContent), text: document.body.innerText.slice(0,160)})")
+            print('DEBUG', name, info)
 
 async def main():
     async with async_playwright() as p:
@@ -53,7 +56,7 @@ async def main():
         pg = await c.new_page(); page.append(pg); pg.set_default_timeout(8000)
         pg.on('pageerror', lambda e: errors.append(str(e)))
         pg.on('console', lambda m: m.type == 'error' and errors.append(m.text))
-        shot = lambda n: pg.screenshot(path=f'/tmp/momento-shots/{n}.png')
+        shot = (lambda n: asyncio.sleep(0)) if os.environ.get('NOSHOT') else (lambda n: pg.screenshot(path=f'/tmp/momento-shots/{n}.png'))
         btn = lambda n, **k: pg.get_by_role('button', name=n, **k)
         nav = lambda n: pg.get_by_role('navigation').get_by_role('radio', name=n).click(force=True)
         tiles = pg.locator('.tile')
@@ -89,6 +92,11 @@ async def main():
             box = await pg.get_by_test_id('crop-box').bounding_box(); assert abs(box['width']-box['height']) < 2, box
             await pg.get_by_role('tab', name='Filters').click(); await pg.get_by_role('button', name='Mono', exact=True).click()
             await pg.get_by_role('tab', name='Adjust').click(); await pg.get_by_label('Brightness').fill('30')
+            await pg.get_by_label('Exposure').fill('20'); await pg.get_by_label('Shadows').fill('30'); await pg.get_by_label('Sharpness').fill('40')
+            edited = pg.get_by_test_id('edited'); opacity = 'e => getComputedStyle(e).opacity'
+            await pg.get_by_role('button', name='Hold to compare').hover(); await pg.mouse.down(); await pg.wait_for_timeout(120)
+            assert await edited.evaluate(opacity) == '0', 'compare should show the original'
+            await pg.mouse.up(); await pg.wait_for_timeout(120); assert await edited.evaluate(opacity) == '1'
             assert await save.is_enabled(); await save.click(); await ed.wait_for(state='hidden')
             calls = await pg.evaluate('window.__calls'); assert any(c[0]=='save' and c[1]['len'] > 1000 for c in calls), calls
             import base64, io
@@ -96,6 +104,7 @@ async def main():
             shot = [c for c in calls if c[0]=='save'][-1][1]; im = Image.open(io.BytesIO(base64.b64decode(shot['data']))).convert('RGB')
             assert im.width == im.height, f'not square: {im.size}'
             r, g, b = im.split(); assert ImageChops.difference(r, g).getextrema()[1] < 4, 'Mono filter was not applied'
+            assert shot['taken'] and shot['taken'] > 0, 'the copy should keep the original date'
             assert shot['name'].endswith('.jpg') and '-edited-' in shot['name'], shot['name']
             await btn('Back').click()
         await check('editor: rotate, 1:1 crop, filter, adjust, save a copy', editor)
@@ -113,24 +122,40 @@ async def main():
             await btn('Delete album').click(); await btn('Delete Album', exact=True).click(); await pg.get_by_role('heading', name='My albums').wait_for()
             assert not await pg.get_by_text('Goa 2026').count()
         await check('albums: open, rename, delete (photos kept)', albums)
+        async def smart():
+            await btn('Recently Added').click(); await pg.get_by_role('heading', name='Recently Added').wait_for(); await pg.wait_for_timeout(400)
+            n = await tiles.count(); assert 0 < n < 80, n; await btn('Back').click()
+            await pg.get_by_role('heading', name='My albums').wait_for()
+            assert not await btn('GIFs').count() and not await btn('Large Files').count(), 'empty optional albums should be hidden'
+        await check('albums: Recently Added shows, empty extras hidden', smart)
         async def favs():
             await nav('Favourites'); await pg.wait_for_timeout(500); assert await tiles.count() == 1; await shot('07-favourites')
             await pg.reload(); await tiles.first.wait_for(); await nav('Favourites'); await pg.wait_for_timeout(300); assert await tiles.count() == 1
         await check('favourites persist across reload', favs)
         async def search():
-            await btn('Search', exact=True).click(); f = pg.get_by_role('combobox').first; await f.click(); await f.fill('videos'); await pg.wait_for_timeout(800)
+            await nav('Photos'); await btn('Search', exact=True).click(); f = pg.get_by_role('combobox').first; await f.click(); await f.fill('videos'); await pg.wait_for_timeout(800)
             await pg.get_by_role('option', name='Show 1 result').click(); await pg.get_by_text('1 result', exact=True).wait_for()
             await pg.wait_for_timeout(800); await shot('08-search'); assert await tiles.count() == 1
         await check('search by media type with GlassSearch', search)
         async def video():
             await tiles.first.click(); await pg.wait_for_timeout(600); await pg.mouse.click(195,200); await pg.wait_for_timeout(500); await shot('09-video'); await btn('Back').click()
         await check('video viewer opens (playback needs a device)', video)
+        async def filters():
+            await btn('Clear search').click()
+            filt = lambda n: pg.get_by_role('group', name='Filters').get_by_role('button', name=n, exact=True)
+            await filt('Videos').click(); await pg.get_by_text('1 result', exact=True).wait_for()
+            await filt('Photos').click(); assert await filt('Videos').get_attribute('aria-pressed') == 'false'
+            await pg.get_by_text('1,799 results', exact=True).wait_for()
+            await filt('Large files').click(); await pg.get_by_role('heading', name='No results').wait_for()
+            await filt('Large files').click(); await filt('Photos').click(); await filt('Favourites').click()
+            await pg.get_by_text('1 result', exact=True).wait_for(); await filt('Favourites').click()
+        await check('search filters: type, large, favourites, empty state', filters)
         async def trash():
             await nav('Photos'); await tiles.first.click(); await pg.wait_for_timeout(400); await pg.mouse.click(195,420); await btn('More options').click()
             await pg.get_by_role('menuitem', name='Delete').click(); await pg.get_by_text('Moved to Recently Deleted').wait_for(); await btn('Back').click()
             await pg.get_by_text('1,799').wait_for(); await nav('Albums'); await btn('Recently Deleted').click(); await pg.wait_for_timeout(300); assert await tiles.count()==1; await shot('10-trash')
             box = await tiles.first.bounding_box(); await pg.mouse.move(box['x']+20, box['y']+20); await pg.mouse.down(); await pg.wait_for_timeout(600); await pg.mouse.up()
-            await btn('Delete permanently').click(); await btn('Delete', exact=True).click(); await pg.get_by_text('Permanently deleted').wait_for()
+            await btn('Delete permanently').click(); sl = pg.get_by_role('slider', name='Slide to delete'); await sl.focus(); await sl.press('End'); await pg.get_by_text('Permanently deleted').wait_for()
             assert any(c[0]=='remove' for c in await pg.evaluate('window.__calls')); await btn('Back').click()
         await check('recently deleted and confirmed permanent delete', trash)
         async def hidden():

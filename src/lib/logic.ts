@@ -77,6 +77,7 @@ export function searchItems(items: readonly MediaItem[], query: string, albumsOf
     return words.every((w) => {
       if (/^(photo|photos|image|images)$/.test(w)) return item.kind === 'image'
       if (/^(video|videos)$/.test(w)) return item.kind === 'video'
+      if (w === 'gif' || w === 'gifs') return item.mime === 'image/gif'
       if (/^(19|20)\d\d$/.test(w)) return d.getFullYear() === Number(w) || text.includes(w)
       if (/^\d{4}-\d\d(-\d\d)?$/.test(w)) return iso.startsWith(w) || text.includes(w)
       const m = MONTHS.findIndex((name) => w.length >= 3 && name.startsWith(w))
@@ -87,8 +88,10 @@ export function searchItems(items: readonly MediaItem[], query: string, albumsOf
   })
 }
 
-export type SmartAlbum = 'all' | 'camera' | 'screenshots' | 'downloads' | 'videos'
-export function inSmartAlbum(item: MediaItem, album: SmartAlbum) {
+export type SmartAlbum = 'all' | 'camera' | 'screenshots' | 'downloads' | 'videos' | 'recent' | 'gifs' | 'large' | 'edited'
+export const RECENT_DAYS = 30
+export const LARGE_BYTES = 20 * 1024 * 1024
+export function inSmartAlbum(item: MediaItem, album: SmartAlbum, now = Date.now()) {
   const p = item.path.toLowerCase()
   switch (album) {
     case 'all': return true
@@ -96,7 +99,25 @@ export function inSmartAlbum(item: MediaItem, album: SmartAlbum) {
     case 'screenshots': return /(^|\/)screenshots?\//.test(p) || item.bucket.toLowerCase().startsWith('screenshot')
     case 'camera': return /^dcim\/(camera|\d{3}[a-z_]+)\//.test(p) || item.bucket === 'Camera'
     case 'downloads': return /^downloads?\//.test(p) || item.bucket.toLowerCase() === 'download'
+    case 'recent': return (item.added ?? item.date) >= now - RECENT_DAYS * 86400000
+    case 'gifs': return item.mime === 'image/gif'
+    case 'large': return item.size >= LARGE_BYTES
+    case 'edited': return /^pictures\/momento\//.test(p)
   }
+}
+
+export type SearchFilter = 'photos' | 'videos' | 'favourites' | 'gifs' | 'large' | 'edited' | 'recent'
+export const SEARCH_FILTERS: [SearchFilter, string][] = [['photos', 'Photos'], ['videos', 'Videos'], ['favourites', 'Favourites'], ['recent', 'Recently added'], ['gifs', 'GIFs'], ['large', 'Large files'], ['edited', 'Edited']]
+
+/** Keeps only items that pass every active filter. */
+export function applyFilters(items: readonly MediaItem[], filters: ReadonlySet<SearchFilter>, favourites: ReadonlySet<string>, now = Date.now()) {
+  if (!filters.size) return [...items]
+  return items.filter((item) => [...filters].every((f) => {
+    if (f === 'photos') return item.kind === 'image'
+    if (f === 'videos') return item.kind === 'video'
+    if (f === 'favourites') return favourites.has(item.id)
+    return inSmartAlbum(item, f, now)
+  }))
 }
 
 export const formatSize = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(2)} GB` : n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`)

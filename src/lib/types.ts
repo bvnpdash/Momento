@@ -6,6 +6,8 @@ export type MediaItem = {
   mime: string
   /** ms since epoch: capture time, else the time the file was added. */
   date: number
+  /** ms since epoch: when the file reached this phone. Older builds of the list may not send it. */
+  added?: number
   width: number
   height: number
   size: number

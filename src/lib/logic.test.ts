@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { inSmartAlbum, layoutRows, searchItems, visibleRange } from './logic'
+import { applyFilters, inSmartAlbum, layoutRows, searchItems, visibleRange, type SearchFilter } from './logic'
 import type { MediaItem } from './types'
 
 const item = (id: string, over: Partial<MediaItem> = {}): MediaItem => ({ id, uri: id, kind: 'image', name: `IMG_${id}.jpg`, mime: 'image/jpeg', date: new Date(2026, 2, 14, 12).getTime(), width: 1, height: 1, size: 1, duration: 0, bucket: 'Camera', path: 'DCIM/Camera/', ...over })
@@ -48,5 +48,36 @@ describe('trash expiry and month grouping', () => {
     const { rows } = layoutRows([mk('1', c), mk('2', b), mk('3', a)], { columns: 3, width: 360, gap: 2, grouping: true, groupBy: 'month' })
     expect(rows.filter((r) => r.type === 'header')).toHaveLength(2)
     expect(monthLabel(a)).toMatch(/May/)
+  })
+})
+
+describe('smart albums and search filters', () => {
+  const now = new Date(2026, 5, 20).getTime()
+  const day = 86400000
+  const fresh = item('f', { added: now - 2 * day, date: now - 400 * day })
+  const old = item('o', { added: now - 90 * day, date: now - 90 * day })
+  const gif = item('g', { mime: 'image/gif', name: 'fun.gif' })
+  const big = item('b', { size: 30 * 1024 * 1024, kind: 'video', mime: 'video/mp4', name: 'trip.mp4' })
+  const mine = item('m', { path: 'Pictures/MOMENTO/', bucket: 'MOMENTO' })
+
+  it('puts files by when they were added, not when they were taken', () => {
+    expect(inSmartAlbum(fresh, 'recent', now)).toBe(true)
+    expect(inSmartAlbum(old, 'recent', now)).toBe(false)
+  })
+  it('recognises GIFs, large files and MOMENTO edits', () => {
+    expect(inSmartAlbum(gif, 'gifs')).toBe(true)
+    expect(inSmartAlbum(big, 'large')).toBe(true)
+    expect(inSmartAlbum(old, 'large')).toBe(false)
+    expect(inSmartAlbum(mine, 'edited')).toBe(true)
+    expect(inSmartAlbum(old, 'edited')).toBe(false)
+  })
+  it('combines filters with AND and passes everything when none are set', () => {
+    const all = [fresh, old, gif, big, mine]
+    expect(applyFilters(all, new Set(), new Set())).toHaveLength(5)
+    expect(applyFilters(all, new Set<SearchFilter>(['videos', 'large']), new Set()).map((i) => i.id)).toEqual(['b'])
+    expect(applyFilters(all, new Set<SearchFilter>(['photos', 'favourites']), new Set(['o', 'b'])).map((i) => i.id)).toEqual(['o'])
+  })
+  it('finds GIFs by word', () => {
+    expect(searchItems([gif, old], 'gif').map((i) => i.id)).toEqual(['g'])
   })
 })

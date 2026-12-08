@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as RPoi
 import { GlassButton } from '@/components/liquid-glass'
 import { fileUrl, native } from '@/lib/bridge'
 import { useBack } from '@/lib/back'
-import { FILTERS, FULL, NO_ADJUST, coverScale, cropForRatio, dragCrop, filterCss, frameSize, type Adjust, type Crop, type Handle } from '@/lib/edit'
+import { FILTERS, FULL, NO_ADJUST, NO_TONE, applySharpen, applyTone, coverScale, cropForRatio, dragCrop, filterCss, frameSize, hasTone, type Adjust, type Crop, type Handle, type Tone } from '@/lib/edit'
 import { refresh } from '@/lib/store'
 import type { MediaItem } from '@/lib/types'
 import { say } from './actions'
@@ -13,6 +13,7 @@ type Geo = { quarter: number; flip: boolean; angle: number }
 type Ratio = number | 'orig' | null
 const MAX = 4096
 const RATIOS: [string, Ratio][] = [['Free', null], ['Original', 'orig'], ['1:1', 1], ['4:3', 4 / 3], ['3:4', 3 / 4], ['16:9', 16 / 9]]
+const TONES: [keyof Tone, string, number][] = [['exposure', 'Exposure', -100], ['highlights', 'Highlights', -100], ['shadows', 'Shadows', -100], ['sharpness', 'Sharpness', 0]]
 const ADJUSTMENTS: [keyof Adjust, string][] = [['brightness', 'Brightness'], ['contrast', 'Contrast'], ['saturation', 'Saturation'], ['warmth', 'Warmth']]
 const CORNERS: [Handle, string][] = [['tl', '-left-6 -top-6'], ['tr', '-right-6 -top-6'], ['bl', '-left-6 -bottom-6'], ['br', '-right-6 -bottom-6']]
 
@@ -52,19 +53,22 @@ export function Editor({ item, onClose }: { item: MediaItem; onClose: () => void
   const [ratio, setRatio] = useState<Ratio>(null)
   const [tab, setTab] = useState<'crop' | 'adjust' | 'filters'>('crop')
   const [adjust, setAdjust] = useState<Adjust>(NO_ADJUST)
+  const [tone, setTone] = useState<Tone>(NO_TONE)
+  const [comparing, setComparing] = useState(false)
   const [filter, setFilter] = useState('None')
   const [saving, setSaving] = useState(false)
   const [leaving, setLeaving] = useState(false)
   const [room, setRoom] = useState({ w: 300, h: 400 })
   const area = useRef<HTMLDivElement>(null)
-  const canvas = useRef<HTMLCanvasElement>(null)
+  const canvas = useRef<HTMLCanvasElement>(null) // what you see: tone and sharpness applied, colour filter on top
+  const base = useRef<HTMLCanvasElement>(null) // the turned and straightened picture, untouched, shown while comparing
   const drag = useRef<{ handle: Handle; x: number; y: number; crop: Crop } | null>(null)
 
   const fr = img ? frameSize(img.naturalWidth, img.naturalHeight, geo.quarter) : { w: 4, h: 3 }
   const d = Math.min(room.w / fr.w, room.h / fr.h)
   const dw = Math.max(1, Math.floor(fr.w * d)), dh = Math.max(1, Math.floor(fr.h * d))
   const lock = lockFor(ratio, fr)
-  const dirty = geo.quarter !== 0 || geo.flip || geo.angle !== 0 || !isFull(crop) || filter !== 'None' || ADJUSTMENTS.some(([key]) => adjust[key] !== 0)
+  const dirty = geo.quarter !== 0 || geo.flip || geo.angle !== 0 || !isFull(crop) || filter !== 'None' || hasTone(tone) || ADJUSTMENTS.some(([key]) => adjust[key] !== 0)
 
   useEffect(() => {
     let live = true
@@ -87,16 +91,37 @@ export function Editor({ item, onClose }: { item: MediaItem; onClose: () => void
     return () => watcher.disconnect()
   }, [])
 
+  // Copies the untouched picture to the visible canvas, running tone and sharpening on the way when they are set.
+  const render = () => {
+    const b = base.current, c = canvas.current
+    if (!b || !c) return
+    if (c.width !== b.width || c.height !== b.height) { c.width = b.width; c.height = b.height }
+    const bctx = b.getContext('2d', { willReadFrequently: true }), ctx = c.getContext('2d')
+    if (!bctx || !ctx) return
+    if (!hasTone(tone)) { ctx.clearRect(0, 0, c.width, c.height); ctx.drawImage(b, 0, 0); return }
+    const data = bctx.getImageData(0, 0, b.width, b.height)
+    applyTone(data.data, tone)
+    applySharpen(data.data, b.width, b.height, tone.sharpness)
+    ctx.putImageData(data, 0, 0)
+  }
+
   useEffect(() => {
-    const c = canvas.current
-    if (!c || !img) return
+    const b = base.current
+    if (!b || !img) return
     const dpr = Math.min(2, window.devicePixelRatio || 1)
-    c.width = Math.round(dw * dpr); c.height = Math.round(dh * dpr)
-    const ctx = c.getContext('2d')
+    b.width = Math.round(dw * dpr); b.height = Math.round(dh * dpr)
+    const ctx = b.getContext('2d', { willReadFrequently: true })
     if (!ctx) return
-    ctx.clearRect(0, 0, c.width, c.height)
-    paint(ctx, img, c.width, c.height, geo, c.width / fr.w)
+    ctx.clearRect(0, 0, b.width, b.height)
+    paint(ctx, img, b.width, b.height, geo, b.width / fr.w)
+    render()
   }, [img, geo, dw, dh]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Slider drags are folded into one repaint per frame.
+  useEffect(() => {
+    const id = requestAnimationFrame(render)
+    return () => cancelAnimationFrame(id)
+  }, [tone]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const requestClose = () => (dirty && !saving ? setLeaving(true) : onClose())
   useBack(true, requestClose)
@@ -111,7 +136,7 @@ export function Editor({ item, onClose }: { item: MediaItem; onClose: () => void
   }
   const release = () => { drag.current = null }
 
-  const reset = () => { setGeo({ quarter: 0, flip: false, angle: 0 }); setAdjust(NO_ADJUST); setFilter('None'); setRatio(null); setCrop(FULL) }
+  const reset = () => { setGeo({ quarter: 0, flip: false, angle: 0 }); setAdjust(NO_ADJUST); setTone(NO_TONE); setFilter('None'); setRatio(null); setCrop(FULL) }
   // A new frame shape or ratio starts a fresh crop, set here so the box never lags a render behind.
   const turn = (by: number) => {
     if (!img) return
@@ -128,12 +153,32 @@ export function Editor({ item, onClose }: { item: MediaItem; onClose: () => void
       const cw = Math.max(1, Math.round(crop.w * fr.w)), ch = Math.max(1, Math.round(crop.h * fr.h))
       const out = document.createElement('canvas')
       out.width = cw; out.height = ch
-      const ctx = out.getContext('2d')
+      const ctx = out.getContext('2d', { willReadFrequently: true })
       if (!ctx) throw new Error('canvas')
-      ctx.filter = filterCss(filter, adjust)
+      const css = filterCss(filter, adjust)
+      let final = out
       ctx.translate(-crop.x * fr.w, -crop.y * fr.h)
-      paint(ctx, img, fr.w, fr.h, geo, 1)
-      const blob = await new Promise<Blob>((ok, no) => out.toBlob((b) => (b ? ok(b) : no(new Error('encode'))), 'image/jpeg', 0.92))
+      if (hasTone(tone)) {
+        // Tone and sharpening are pixel work, so they run first and the colour filter is applied on top, as in the preview.
+        paint(ctx, img, fr.w, fr.h, geo, 1)
+        ctx.setTransform(1, 0, 0, 1, 0, 0)
+        const data = ctx.getImageData(0, 0, cw, ch)
+        applyTone(data.data, tone)
+        applySharpen(data.data, cw, ch, tone.sharpness)
+        ctx.putImageData(data, 0, 0)
+        if (css !== 'none') {
+          final = document.createElement('canvas')
+          final.width = cw; final.height = ch
+          const fctx = final.getContext('2d')
+          if (!fctx) throw new Error('canvas')
+          fctx.filter = css
+          fctx.drawImage(out, 0, 0)
+        }
+      } else {
+        ctx.filter = css
+        paint(ctx, img, fr.w, fr.h, geo, 1)
+      }
+      const blob = await new Promise<Blob>((ok, no) => final.toBlob((b) => (b ? ok(b) : no(new Error('encode'))), 'image/jpeg', 0.95))
       const data = await new Promise<string>((ok, no) => {
         const reader = new FileReader()
         reader.onload = () => ok(String(reader.result).split(',')[1] ?? '')
@@ -141,7 +186,7 @@ export function Editor({ item, onClose }: { item: MediaItem; onClose: () => void
         reader.readAsDataURL(blob)
       })
       const stamp = new Date().toISOString().replace(/\D/g, '').slice(0, 14)
-      await native.saveImage({ data, name: `${item.name.replace(/\.[^.]+$/, '')}-edited-${stamp}.jpg` })
+      await native.saveImage({ data, name: `${item.name.replace(/\.[^.]+$/, '')}-edited-${stamp}.jpg`, taken: item.date })
       say('Saved a copy to Pictures/MOMENTO')
       refresh()
       onClose()
@@ -156,7 +201,12 @@ export function Editor({ item, onClose }: { item: MediaItem; onClose: () => void
     <div role="dialog" aria-modal="true" aria-label="Edit photo" className="fixed inset-0 z-50 flex flex-col bg-black text-white">
       <header className="flex shrink-0 items-center justify-between gap-2 px-3 pb-2 pt-[max(env(safe-area-inset-top),12px)]">
         <IconButton label="Cancel" onClick={requestClose}><Close /></IconButton>
-        <button className="text-sm text-white/70 disabled:opacity-30" disabled={!dirty} onClick={reset}>Reset</button>
+        <div className="flex items-center gap-4">
+          <button className="text-sm text-white/70 disabled:opacity-30" disabled={!dirty} onClick={reset}>Reset</button>
+          <button aria-label="Hold to compare with the original" aria-pressed={comparing} disabled={!dirty} className="touch-none select-none text-sm text-white/70 disabled:opacity-30"
+            onPointerDown={() => setComparing(true)} onPointerUp={() => setComparing(false)} onPointerLeave={() => setComparing(false)} onPointerCancel={() => setComparing(false)} onBlur={() => setComparing(false)}
+            onKeyDown={(e) => { if (e.key === ' ' || e.key === 'Enter') setComparing(true) }} onKeyUp={() => setComparing(false)} onContextMenu={(e) => e.preventDefault()}>Compare</button>
+        </div>
         <GlassButton size="lg" aria-label="Save copy" disabled={!img || saving || !dirty} onClick={save}>{saving ? 'Saving…' : 'Save copy'}</GlassButton>
       </header>
 
@@ -164,7 +214,8 @@ export function Editor({ item, onClose }: { item: MediaItem; onClose: () => void
         {failed ? <p className="px-8 text-center text-white/80">This photo can't be edited here.</p> : !img ? <p className="text-white/60" role="status">Loading…</p> : (
           <div className="relative" style={{ width: dw, height: dh }}>
             <div className="absolute inset-0 overflow-hidden">
-              <canvas ref={canvas} aria-label="Photo preview" style={{ width: dw, height: dh, filter: filterCss(filter, adjust) }} />
+              <canvas ref={base} aria-hidden className="absolute inset-0" style={{ width: dw, height: dh }} />
+              <canvas ref={canvas} aria-label="Photo preview" data-testid="edited" className="absolute inset-0" style={{ width: dw, height: dh, filter: filterCss(filter, adjust), opacity: comparing ? 0 : 1 }} />
               <div className="pointer-events-none absolute border border-white" style={{ ...box, boxShadow: '0 0 0 9999px rgba(0,0,0,0.55)' }} />
             </div>
             {tab === 'crop' && (
@@ -195,7 +246,12 @@ export function Editor({ item, onClose }: { item: MediaItem; onClose: () => void
               </div>
             </>
           )}
-          {tab === 'adjust' && ADJUSTMENTS.map(([key, label]) => <Slider key={key} label={label} min={-100} max={100} value={adjust[key]} onChange={(v) => setAdjust((a) => ({ ...a, [key]: v }))} />)}
+          {tab === 'adjust' && (
+            <div className="max-h-[30vh] space-y-1 overflow-y-auto pr-1">
+              {TONES.map(([key, label, min]) => <Slider key={key} label={label} min={min} max={100} value={tone[key]} onChange={(v) => setTone((t) => ({ ...t, [key]: v }))} />)}
+              {ADJUSTMENTS.map(([key, label]) => <Slider key={key} label={label} min={-100} max={100} value={adjust[key]} onChange={(v) => setAdjust((a) => ({ ...a, [key]: v }))} />)}
+            </div>
+          )}
           {tab === 'filters' && (
             <div className="flex gap-2 overflow-x-auto pb-1" role="group" aria-label="Filters">
               {Object.keys(FILTERS).map((name) => <button key={name} aria-pressed={filter === name} className={chip(filter === name)} onClick={() => setFilter(name)}>{name}</button>)}

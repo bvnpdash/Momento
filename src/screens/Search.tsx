@@ -2,7 +2,7 @@ import { useDeferredValue, useMemo, useState } from 'react'
 import { GlassButton } from '@/components/liquid-glass'
 import { GlassSearch, type GlassSearchLayer } from '@/components/liquid-glass/glass-search'
 import { GlassDateReel } from '@/components/liquid-glass/glass-date-reel'
-import { searchItems, sortItems } from '@/lib/logic'
+import { SEARCH_FILTERS, applyFilters, searchItems, sortItems, type SearchFilter } from '@/lib/logic'
 import { update, useStore } from '@/lib/store'
 import type { MediaItem } from '@/lib/types'
 import { Empty } from '@/ui/common'
@@ -19,8 +19,20 @@ export function SearchScreen({ library, selection, onOpen, query, setQuery, onBa
     for (const a of meta.albums) for (const id of a.items) map.set(id, [...(map.get(id) ?? []), a.name])
     return map
   }, [meta.albums])
+  const [filters, setFilters] = useState<ReadonlySet<SearchFilter>>(new Set())
   const deferred = useDeferredValue(query)
-  const results = useMemo(() => sortItems(searchItems(library, deferred, albumsOf), meta.settings.sort), [library, deferred, albumsOf, meta.settings.sort])
+  const favs = useMemo(() => new Set(meta.favourites), [meta.favourites])
+  const active = Boolean(query) || filters.size > 0
+  const results = useMemo(() => {
+    const base = deferred.trim() ? searchItems(library, deferred, albumsOf) : filters.size ? library : []
+    return sortItems(applyFilters(base, filters, favs), meta.settings.sort)
+  }, [library, deferred, albumsOf, filters, favs, meta.settings.sort])
+  const toggle = (f: SearchFilter) => setFilters((cur) => {
+    const next = new Set(cur)
+    if (next.has(f)) next.delete(f)
+    else { next.add(f); if (f === 'photos') next.delete('videos'); if (f === 'videos') next.delete('photos') }
+    return next
+  })
 
   const run = (q: string) => {
     setQuery(q)
@@ -46,6 +58,9 @@ export function SearchScreen({ library, selection, onOpen, query, setQuery, onBa
       <div className="relative z-20 mt-4">
         <GlassSearch label="Search your library" placeholder="Name, album, month, year…" className="w-full" layers={layers} onAction={(item) => run(item.value)} />
       </div>
+      <div role="group" aria-label="Filters" className="-mx-4 mt-3 flex gap-2 overflow-x-auto px-4 pb-1">
+        {SEARCH_FILTERS.map(([f, label]) => <button key={f} aria-pressed={filters.has(f)} onClick={() => toggle(f)} className={`min-h-9 shrink-0 rounded-full border px-3.5 text-sm ${filters.has(f) ? 'border-fg bg-fg text-bg' : 'border-fg/20'}`}>{label}</button>)}
+      </div>
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <GlassButton material="tinted" className="bg-surface text-fg" icon={<Calendar />} iconPosition="start" aria-expanded={reel} onClick={() => setReel(!reel)}>By date</GlassButton>
         {query && <GlassButton material="tinted" className="bg-surface text-fg" icon={<Close />} onClick={() => setQuery('')} aria-label="Clear search">{query}</GlassButton>}
@@ -56,7 +71,7 @@ export function SearchScreen({ library, selection, onOpen, query, setQuery, onBa
           <GlassButton material="tinted" className="bg-fg text-bg" onClick={() => { run(date); setReel(false) }}>Show this day</GlassButton>
         </div>
       )}
-      {query ? <p role="status" className="mt-4 text-xs text-muted">{results.length.toLocaleString()} result{results.length === 1 ? '' : 's'}</p> : (
+      {active ? <p role="status" className="mt-4 text-xs text-muted">{results.length.toLocaleString()} result{results.length === 1 ? '' : 's'}</p> : (
         meta.recent.length > 0 && (
           <div className="mt-6">
             <div className="flex items-center justify-between"><h2 className="text-sm font-semibold">Recent searches</h2><button className="min-h-11 text-xs text-muted" onClick={() => update(() => ({ recent: [] }))}>Clear</button></div>
@@ -64,9 +79,9 @@ export function SearchScreen({ library, selection, onOpen, query, setQuery, onBa
           </div>
         )
       )}
-      {query && !results.length && <Empty icon={<Search />} title="No results" text="Try a file name, an album, a month, a year, or “videos”." />}
-      {!query && !meta.recent.length && <Empty icon={<Search />} title="Find a moment" text="Search by file name, album, date or media type. MOMENTO does not analyse what is in your pictures." />}
+      {active && !results.length && <Empty icon={<Search />} title="No results" text="Try a file name, an album, a month, a year, or loosen a filter." />}
+      {!active && !meta.recent.length && <Empty icon={<Search />} title="Find a moment" text="Search by file name, album, date or media type. MOMENTO does not analyse what is in your pictures." />}
     </div>
   )
-  return <Grid items={query ? results : []} selection={selection} onOpen={(item, from) => onOpen(results, item, from)} header={header} />
+  return <Grid items={active ? results : []} selection={selection} onOpen={(item, from) => onOpen(results, item, from)} header={header} />
 }

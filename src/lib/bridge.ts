@@ -13,7 +13,7 @@ export interface Native {
   share(o: { uris: string[]; mime: string }): Promise<void>
   openWith(o: { uri: string; mime: string }): Promise<void>
   edit(o: { uri: string; mime: string }): Promise<void>
-  saveImage(o: { data: string; name: string }): Promise<{ uri: string }>
+  saveImage(o: { data: string; name: string; taken?: number }): Promise<{ uri: string }>
   setWallpaper(o: { uri: string; mime: string }): Promise<void>
   remove(o: { uris: string[] }): Promise<{ deleted: boolean }>
   pinStatus(): Promise<{ hasPin: boolean; biometric: boolean }>

@@ -227,6 +227,7 @@ public class MomentoPlugin extends Plugin {
                 item.put("width", width);
                 item.put("height", height);
                 item.put("size", number(c, "_size"));
+                item.put("added", number(c, "date_added") * 1000);
                 item.put("duration", video ? (Build.VERSION.SDK_INT >= 29 ? number(c, "duration") : durationOf(uri)) : 0);
                 item.put("bucket", text(c, "bucket_display_name"));
                 item.put("path", path);
@@ -444,6 +445,8 @@ public class MomentoPlugin extends Plugin {
                 values.put(MediaStore.Images.Media.DISPLAY_NAME, name);
                 values.put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
                 values.put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/MOMENTO");
+                long taken = call.getLong("taken", 0L);
+                if (taken > 0) values.put(MediaStore.Images.Media.DATE_TAKEN, taken);
                 values.put(MediaStore.Images.Media.IS_PENDING, 1);
                 uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
                 if (uri == null) throw new IOException("could not create the file");

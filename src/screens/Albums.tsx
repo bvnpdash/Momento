@@ -8,7 +8,9 @@ import { Albums, EyeOff, Plus, Trash } from '@/ui/icons'
 import { Thumb } from '@/ui/Thumb'
 
 export type AlbumRef = { type: 'smart'; id: SmartAlbum | 'favourites' } | { type: 'custom'; id: string }
-export const SMART: [SmartAlbum | 'favourites', string][] = [['all', 'All Photos'], ['camera', 'Camera'], ['screenshots', 'Screenshots'], ['downloads', 'Downloads'], ['videos', 'Videos'], ['favourites', 'Favourites']]
+export const SMART: [SmartAlbum | 'favourites', string][] = [['all', 'All Photos'], ['recent', 'Recently Added'], ['camera', 'Camera'], ['screenshots', 'Screenshots'], ['downloads', 'Downloads'], ['videos', 'Videos'], ['gifs', 'GIFs'], ['large', 'Large Files'], ['edited', 'Edited in MOMENTO'], ['favourites', 'Favourites']]
+/** These only appear once they have something in them. */
+const OPTIONAL = new Set(['recent', 'gifs', 'large', 'edited'])
 
 export function useAlbumItems(library: MediaItem[], ref: AlbumRef | null) {
   const meta = useStore((s) => s.meta)
@@ -48,6 +50,7 @@ export function AlbumsScreen({ library, onOpen, onTrash, onHidden }: { library: 
       <div className="mt-4 grid grid-cols-2 gap-x-3 gap-y-5 min-[600px]:grid-cols-4">
         {SMART.map(([id, name]) => {
           const list = newest.filter((i) => (id === 'favourites' ? favs.has(i.id) : inSmartAlbum(i, id)))
+          if (OPTIONAL.has(id) && !list.length) return null
           return <Card key={id} name={name} count={list.length} cover={list[0]} onClick={() => onOpen({ type: 'smart', id })} />
         })}
       </div>
