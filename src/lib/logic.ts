@@ -1,0 +1,96 @@
+import type { MediaItem } from './types'
+
+const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december']
+
+export function sortItems(items: readonly MediaItem[], order: 'newest' | 'oldest') {
+  const d = order === 'newest' ? -1 : 1
+  return [...items].sort((a, b) => d * (a.date - b.date) || d * a.id.localeCompare(b.id))
+}
+
+export function dayLabel(ms: number, now = Date.now()) {
+  const d = new Date(ms)
+  const days = Math.round((new Date(now).setHours(0, 0, 0, 0) - new Date(ms).setHours(0, 0, 0, 0)) / 86400000)
+  if (days === 0) return 'Today'
+  if (days === 1) return 'Yesterday'
+  const sameYear = d.getFullYear() === new Date(now).getFullYear()
+  return d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'long', ...(sameYear ? {} : { year: 'numeric' }) })
+}
+
+export type Row = { type: 'header'; key: string; label: string; ids: string[]; top: number; height: number } | { type: 'tiles'; key: string; items: MediaItem[]; top: number; height: number }
+
+/** Flattens a sorted list into positioned rows, so the grid can render only what is on screen. */
+export function layoutRows(items: readonly MediaItem[], o: { columns: number; width: number; gap: number; grouping: boolean }) {
+  const tile = (o.width - o.gap * (o.columns - 1)) / o.columns
+  const rows: Row[] = []
+  let top = 0
+  const groups: MediaItem[][] = []
+  let last = ''
+  for (const item of items) {
+    const key = o.grouping ? new Date(item.date).toDateString() : 'all'
+    if (key !== last) { groups.push([]); last = key }
+    groups[groups.length - 1].push(item)
+  }
+  for (const group of groups) {
+    if (o.grouping) {
+      rows.push({ type: 'header', key: 'h' + group[0].id, label: dayLabel(group[0].date), ids: group.map((i) => i.id), top, height: 48 })
+      top += 48
+    }
+    for (let i = 0; i < group.length; i += o.columns) {
+      rows.push({ type: 'tiles', key: group[i].id, items: group.slice(i, i + o.columns), top, height: tile + o.gap })
+      top += tile + o.gap
+    }
+  }
+  return { rows, height: top, tile }
+}
+
+export function visibleRange(rows: readonly Row[], from: number, to: number): [number, number] {
+  let lo = 0, hi = rows.length
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if (rows[mid].top + rows[mid].height < from) lo = mid + 1
+    else hi = mid
+  }
+  let end = lo
+  while (end < rows.length && rows[end].top <= to) end++
+  return [lo, end]
+}
+
+/** Every word of the query must match the file name, folder, an album, the date or the media type. */
+export function searchItems(items: readonly MediaItem[], query: string, albumsOf: ReadonlyMap<string, string[]> = new Map()) {
+  const words = query.toLowerCase().trim().split(/\s+/).filter(Boolean)
+  if (!words.length) return []
+  return items.filter((item) => {
+    const d = new Date(item.date)
+    const month = d.getMonth()
+    const iso = `${d.getFullYear()}-${String(month + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+    const text = [item.name, item.bucket, ...(albumsOf.get(item.id) ?? [])].join(' ').toLowerCase()
+    return words.every((w) => {
+      if (/^(photo|photos|image|images)$/.test(w)) return item.kind === 'image'
+      if (/^(video|videos)$/.test(w)) return item.kind === 'video'
+      if (/^(19|20)\d\d$/.test(w)) return d.getFullYear() === Number(w) || text.includes(w)
+      if (/^\d{4}-\d\d(-\d\d)?$/.test(w)) return iso.startsWith(w) || text.includes(w)
+      const m = MONTHS.findIndex((name) => w.length >= 3 && name.startsWith(w))
+      if (m >= 0 && m === month) return true
+      if (/^\d{1,2}$/.test(w) && d.getDate() === Number(w)) return true
+      return text.includes(w)
+    })
+  })
+}
+
+export type SmartAlbum = 'all' | 'camera' | 'screenshots' | 'downloads' | 'videos'
+export function inSmartAlbum(item: MediaItem, album: SmartAlbum) {
+  const p = item.path.toLowerCase()
+  switch (album) {
+    case 'all': return true
+    case 'videos': return item.kind === 'video'
+    case 'screenshots': return /(^|\/)screenshots?\//.test(p) || item.bucket.toLowerCase().startsWith('screenshot')
+    case 'camera': return /^dcim\/(camera|\d{3}[a-z_]+)\//.test(p) || item.bucket === 'Camera'
+    case 'downloads': return /^downloads?\//.test(p) || item.bucket.toLowerCase() === 'download'
+  }
+}
+
+export const formatSize = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(2)} GB` : n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`)
+export function formatDuration(ms: number) {
+  const s = Math.round(ms / 1000), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60
+  return `${h ? h + ':' + String(m).padStart(2, '0') : m}:${String(s % 60).padStart(2, '0')}`
+}

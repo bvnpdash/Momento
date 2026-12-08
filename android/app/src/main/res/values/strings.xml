@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">MOMENTO</string>
+    <string name="title_activity_main">MOMENTO</string>
+    <string name="package_name">com.zlitch.momento</string>
+    <string name="custom_url_scheme">com.zlitch.momento</string>
+</resources>
