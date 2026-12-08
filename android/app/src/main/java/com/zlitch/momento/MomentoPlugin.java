@@ -245,6 +245,7 @@ public class MomentoPlugin extends Plugin {
                 item.put("name", text(c, "_display_name"));
                 item.put("mime", text(c, "mime_type"));
                 item.put("date", taken > 0 ? taken : number(c, "date_added") * 1000);
+                item.put("added", number(c, "date_added") * 1000);
                 item.put("width", width);
                 item.put("height", height);
                 item.put("size", number(c, "_size"));
@@ -451,11 +452,26 @@ public class MomentoPlugin extends Plugin {
 
     @PluginMethod
     public void setWallpaper(PluginCall call) {
-        Intent intent = new Intent(Intent.ACTION_ATTACH_DATA).addCategory(Intent.CATEGORY_DEFAULT)
-                .setDataAndType(Uri.parse(call.getString("uri", "")), call.getString("mime", "image/*"));
-        intent.putExtra("mimeType", call.getString("mime", "image/*"));
-        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        start(call, intent, "Set as");
+        Uri uri = Uri.parse(call.getString("uri", ""));
+        String mime = call.getString("mime", "image/*");
+        Intent attach = new Intent(Intent.ACTION_ATTACH_DATA).addCategory(Intent.CATEGORY_DEFAULT).setDataAndType(uri, mime);
+        attach.putExtra("mimeType", mime);
+        attach.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try {
+            getActivity().startActivity(Intent.createChooser(attach, "Set as"));
+            call.resolve();
+            return;
+        } catch (Exception first) {
+            // Some manufacturer builds (including some OriginOS versions) have no handler for ATTACH_DATA.
+        }
+        try {
+            Intent crop = android.app.WallpaperManager.getInstance(getContext()).getCropAndSetWallpaperIntent(uri);
+            crop.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            getActivity().startActivity(crop);
+            call.resolve();
+        } catch (Exception second) {
+            call.reject("No app can set this as wallpaper", second);
+        }
     }
 
     // ---- Permanent deletion ----
@@ -1022,7 +1038,7 @@ public class MomentoPlugin extends Plugin {
                     result.put("aperture", f.isEmpty() ? "" : "ƒ/" + f);
                     double exposure = exif.getAttributeDouble(ExifInterface.TAG_EXPOSURE_TIME, 0);
                     result.put("shutter", exposure <= 0 ? "" : exposure >= 1 ? String.format(java.util.Locale.US, "%.1f s", exposure) : "1/" + Math.round(1 / exposure) + " s");
-                    result.put("iso", field(exif, ExifInterface.TAG_ISO_SPEEDRATINGS));
+                    result.put("iso", field(exif, "ISOSpeedRatings"));
                     double focal = exif.getAttributeDouble(ExifInterface.TAG_FOCAL_LENGTH, 0);
                     result.put("focal", focal <= 0 ? "" : Math.round(focal) + " mm");
                 }
