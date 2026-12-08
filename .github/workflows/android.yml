@@ -21,7 +21,9 @@ jobs:
         with:
           name: momento-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
-      - run: gh release delete apk-latest --yes --cleanup-tag || true
+      - if: github.ref == 'refs/heads/main'
+        run: gh release delete apk-latest --yes --cleanup-tag || true
         env: { GH_TOKEN: "${{ github.token }}" }
-      - run: gh release create apk-latest android/app/build/outputs/apk/debug/app-debug.apk --title "MOMENTO debug APK" --notes "Debug build" --target ${{ github.sha }}
+      - if: github.ref == 'refs/heads/main'
+        run: gh release create apk-latest android/app/build/outputs/apk/debug/app-debug.apk --title "MOMENTO debug APK" --notes "Debug build" --target ${{ github.sha }}
         env: { GH_TOKEN: "${{ github.token }}" }
