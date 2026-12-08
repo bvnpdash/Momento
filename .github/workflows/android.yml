@@ -15,8 +15,16 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npx cap sync android
-      - run: chmod +x gradlew && ./gradlew assembleDebug
+      - run: |
+          chmod +x gradlew
+          set -o pipefail
+          ./gradlew assembleDebug --console=plain 2>&1 | tee /tmp/gradle.log
         working-directory: android
+      - if: failure()
+        run: |
+          tail -n 400 /tmp/gradle.log > /tmp/tail.log || true
+          gh api -X PUT "repos/${{ github.repository }}/contents/logs/${{ github.sha }}.log" -f message="build log ${{ github.sha }}" -f branch=ci-logs -f content="$(base64 -w0 /tmp/tail.log)" || true
+        env: { GH_TOKEN: "${{ github.token }}" }
       - uses: actions/upload-artifact@v4
         with:
           name: momento-debug-apk
