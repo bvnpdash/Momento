@@ -1,7 +1,7 @@
 import { App as Native } from '@capacitor/app'
 import { SystemBars, SystemBarsStyle } from '@capacitor/core'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { GlassButton, GlassButtonGroup, GlassButtonGroupItem, GlassCard, GlassTabs } from '@/components/liquid-glass'
+import { GlassBadge, GlassButton, GlassButtonGroup, GlassButtonGroupItem, GlassCard, GlassTabs } from '@/components/liquid-glass'
 import { Checkbox } from '@/components/liquid-glass/controls/Checkbox'
 import { GlassToaster } from '@/components/liquid-glass/glass-toast'
 import { isDevice, native } from '@/lib/bridge'
@@ -157,6 +157,7 @@ export function App() {
   const favHeader = (
     <div className="px-4 pt-[calc(var(--top)+16px)]">
       <h1 className="title">Favourites</h1>
+      {favourites.length > 0 && <div className="mt-2"><GlassBadge>{`${favourites.length} favourite${favourites.length === 1 ? '' : 's'}`}</GlassBadge></div>}
       <GlassTabs aria-label="Sort favourites" className="mt-3" value={meta.settings.favSort} onValueChange={(favSort) => update((m) => ({ settings: { ...m.settings, favSort } }))} options={[{ value: 'newest', label: 'Newest' }, { value: 'oldest', label: 'Oldest' }]} />
       {!favourites.length && <Empty icon={<I.Heart />} title="No favourites yet" text="Tap the heart on a photo to keep it here." />}
     </div>
@@ -228,7 +229,7 @@ export function App() {
           <Grid grouping={false} items={trashed} selection={selection} onOpen={open(trashed, { trash: true })} header={
             <div className="px-4 pb-3">
               <p className="text-xs text-muted">This list belongs to MOMENTO and is not Android’s trash. Files stay on your device, visible to other apps, until you delete them permanently. Long-press to restore.</p>
-              {trashed.length > 0 && <p className="mt-2 text-xs text-muted">Items are kept here for 30 days. Fewest days left: {Math.min(...trashed.map((i) => leftBy.get(i.id) ?? 30))}.</p>}
+              {trashed.length > 0 && <div className="mt-2"><GlassBadge>{`Kept 30 days · fewest left ${Math.min(...trashed.map((i) => leftBy.get(i.id) ?? 30))}`}</GlassBadge></div>}
               {expired.length > 0 && (
                 <div className="mt-3 rounded-xl bg-surface p-3 text-xs">
                   {expired.length} item{expired.length === 1 ? ' has' : 's have'} been here over 30 days.
@@ -261,7 +262,7 @@ export function App() {
       {picking && <AlbumPicker ids={[...ids]} onClose={(done) => { setPicking(false); if (done) clear() }} />}
       <Prompt open={renaming} title="Rename Album" label="Album name" action="Rename" initial={album?.name} onClose={() => setRenaming(false)} onSubmit={(name) => { if (album) editAlbum(album.id, { name }); setRenaming(false) }} />
       <Confirm open={removing} title={`Delete “${album?.name ?? ''}”?`} text="The album is removed. Its photos stay on your device." action="Delete Album" onClose={() => setRemoving(false)} onConfirm={() => { setRemoving(false); setOverlay(null); if (album) deleteAlbum(album.id) }} />
-      <Confirm open={Boolean(erasing)} title={`Permanently delete ${erasing?.length ?? 0} item${erasing?.length === 1 ? '' : 's'}?`} text="The files are removed from your device for every app. This can’t be undone." action="Delete" onClose={() => setErasing(null)} onConfirm={() => { const list = erasing!; setErasing(null); clear(); deleteForever(list) }} />
+      <Confirm slide open={Boolean(erasing)} title={`Permanently delete ${erasing?.length ?? 0} item${erasing?.length === 1 ? '' : 's'}?`} text="The files are removed from your device for every app. This can’t be undone." action="Delete" onClose={() => setErasing(null)} onConfirm={() => { const list = erasing!; setErasing(null); clear(); deleteForever(list) }} />
       {lock && <Lock mode={lock.mode} onClose={() => setLock(null)} onDone={() => { const then = lock.then; setLock(null); then() }} />}
       <GlassToaster side="bottom" align="center" gather={false} offset={96} />
     </main>

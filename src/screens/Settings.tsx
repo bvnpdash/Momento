@@ -9,7 +9,7 @@ import type { Settings } from '@/lib/types'
 import { Page, Sheet } from '@/ui/common'
 import { say } from '@/ui/actions'
 
-export const VERSION = '1.1.0'
+export const VERSION = '1.2.0'
 const set = (patch: Partial<Settings>) => update((m) => ({ settings: { ...m.settings, ...patch } }))
 const Section = ({ title, children }: { title: string; children: React.ReactNode }) => (
   <section className="mt-6"><h2 className="mb-2 text-xs font-semibold tracking-[0.14em] text-muted uppercase">{title}</h2><div className="space-y-4 rounded-2xl bg-surface p-4">{children}</div></section>

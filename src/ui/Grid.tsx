@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { formatDuration, layoutRows, visibleRange } from '@/lib/logic'
+import { formatDuration, layoutRows, visibleRange, type Row } from '@/lib/logic'
 import { useStore } from '@/lib/store'
 import { tap } from '@/lib/haptics'
 import type { MediaItem } from '@/lib/types'
@@ -44,7 +44,26 @@ export function Grid({ items, selection, onOpen, header, grouping }: Props) {
   }
   const cancel = () => clearTimeout(press.current.timer)
 
+  // Timeline scrubber: drag the right edge to jump through a large library; a label shows the date under the thumb.
+  const [scrub, setScrub] = useState<{ f: number; label: string } | null>(null)
+  const labelAt = (rows: readonly Row[], pos: number) => {
+    let i = Math.min(rows.length - 1, visibleRange(rows, pos, pos)[0])
+    while (i < rows.length - 1 && rows[i].type !== 'tiles') i++
+    const r = rows[i]
+    return r && r.type === 'tiles' ? new Date(r.items[0].date).toLocaleDateString(undefined, { month: 'long', year: 'numeric' }) : ''
+  }
+  const scrubTo = (e: React.PointerEvent<HTMLDivElement>) => {
+    const s = scroller.current
+    if (!s) return
+    const box = e.currentTarget.getBoundingClientRect()
+    const f = Math.min(1, Math.max(0, (e.clientY - box.top) / box.height))
+    s.scrollTop = f * (s.scrollHeight - s.clientHeight)
+    setScrub({ f, label: labelAt(layout.rows, f * layout.height) })
+  }
+  const canScrub = items.length > 80 && !selecting
+
   return (
+    <div className="relative h-full">
     <div ref={scroller} onScroll={measure} className="scroller h-full overflow-y-auto overscroll-contain">
       {header}
       <div ref={body} className="relative" style={{ height: layout.height }}>
@@ -94,6 +113,20 @@ export function Grid({ items, selection, onOpen, header, grouping }: Props) {
         )}
       </div>
       <div className="h-[calc(96px+var(--bottom))]" />
+    </div>
+    {canScrub && (
+      <div aria-hidden className="absolute top-[calc(var(--top)+72px)] right-0 bottom-[calc(var(--bottom)+96px)] z-10 w-8 touch-none"
+        onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); scrubTo(e) }} onPointerMove={(e) => { if (e.currentTarget.hasPointerCapture(e.pointerId)) scrubTo(e) }}
+        onPointerUp={() => setScrub(null)} onPointerCancel={() => setScrub(null)}>
+        <div className="absolute inset-y-0 right-1.5 w-1 rounded-full bg-muted/25" />
+        {scrub && (
+          <>
+            <div className="absolute right-0 size-4 -translate-y-1/2 rounded-full bg-fg" style={{ top: `${scrub.f * 100}%` }} />
+            <div className="absolute right-9 -translate-y-1/2 rounded-full bg-raised px-3 py-1 text-xs font-semibold whitespace-nowrap shadow" style={{ top: `${scrub.f * 100}%` }}>{scrub.label}</div>
+          </>
+        )}
+      </div>
+    )}
     </div>
   )
 }

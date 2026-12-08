@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Field, FieldLabel } from '@ui-sdk/react/field'
-import { GlassButton } from '@/components/liquid-glass'
+import { GlassButton, GlassSlideToConfirm } from '@/components/liquid-glass'
 import { GlassDialog, GlassDialogClose, GlassDialogContent, GlassDialogDescription, GlassDialogFooter, GlassDialogTitle } from '@/components/liquid-glass/glass-dialog'
 import { GlassInput } from '@/components/liquid-glass/glass-input'
 import { useBack } from '@/lib/back'
@@ -36,16 +36,18 @@ export function Page({ title, onBack, actions, children }: { title: string; onBa
 }
 import { Back } from './icons'
 
-export function Confirm({ open, title, text, action, onClose, onConfirm }: { open: boolean; title: string; text?: string; action: string; onClose: () => void; onConfirm: () => void }) {
+/** `slide` swaps the confirm button for a slider, so a destructive action can't be triggered by a stray tap. */
+export function Confirm({ open, title, text, action, slide, onClose, onConfirm }: { open: boolean; title: string; text?: string; action: string; slide?: boolean; onClose: () => void; onConfirm: () => void }) {
   useBack(open, onClose)
   return (
     <GlassDialog alert open={open} onOpenChange={(o: boolean) => { if (!o) onClose() }}>
       <GlassDialogContent>
         <GlassDialogTitle>{title}</GlassDialogTitle>
         {text && <GlassDialogDescription>{text}</GlassDialogDescription>}
+        {slide && <div className="px-1 pt-3"><GlassSlideToConfirm size="lg" fillClassName="bg-red-600 text-white" successLabel="Deleting" resetAfter={0} onConfirm={onConfirm}>{`Slide to ${action.toLowerCase()}`}</GlassSlideToConfirm></div>}
         <GlassDialogFooter>
           <GlassDialogClose>Cancel</GlassDialogClose>
-          <GlassDialogClose variant="solid" onClick={onConfirm}>{action}</GlassDialogClose>
+          {!slide && <GlassDialogClose variant="solid" onClick={onConfirm}>{action}</GlassDialogClose>}
         </GlassDialogFooter>
       </GlassDialogContent>
     </GlassDialog>

@@ -115,7 +115,7 @@ export function Viewer({ list, start, from, context, onClose, onHide }: Props) {
           </dl>
         </Sheet>
       )}
-      <Confirm open={erasing} title="Permanently delete this item?" text="The file is removed from your device for every app. This can’t be undone." action="Delete" onClose={() => setErasing(false)} onConfirm={() => { setErasing(false); deleteForever([item]) }} />
+      <Confirm slide open={erasing} title="Permanently delete this item?" text="The file is removed from your device for every app. This can’t be undone." action="Delete" onClose={() => setErasing(false)} onConfirm={() => { setErasing(false); deleteForever([item]) }} />
       {picking && <AlbumPicker ids={[item.id]} from={context.album} onClose={() => setPicking(false)} />}
     </div>
   )
