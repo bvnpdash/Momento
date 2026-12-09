@@ -153,7 +153,6 @@ export function App() {
         {readable && <span className="text-xs text-muted">{library.length.toLocaleString()}{loading ? '…' : ''}</span>}
         <div className="ml-auto flex gap-2">
           <IconButton label="Search" onClick={() => setTab('search')}><I.Search /></IconButton>
-          <IconButton label="Settings" onClick={() => show({ type: 'settings' })}><I.Gear /></IconButton>
         </div>
       </div>
       <h1 className="title mt-5 pb-1">Photos</h1>
@@ -226,8 +225,8 @@ export function App() {
       {!overlay && tab !== 'search' && ids.size === 0 && (
         <nav aria-label="Main" className="fixed bottom-[calc(var(--bottom)+10px)] left-1/2 z-10 -translate-x-1/2">
           <GlassCard live={false} className="nav-card !rounded-full !p-0">
-            <GlassTabs aria-label="Sections" size="lg" className="!bg-transparent" value={tab} onValueChange={(t) => { tap(); setTab(t) }}
-              options={([['photos', 'Photos', I.Photos], ['albums', 'Albums', I.Albums], ['favourites', 'Favourites', I.Heart]] as const).map(([value, name, Icon]) => ({ value, label: <span className="flex flex-col items-center gap-px text-[10px] leading-3 [&_svg]:size-[18px]"><Icon />{name}</span> }))} />
+            <GlassTabs aria-label="Sections" size="lg" className="!bg-transparent" value={tab} onValueChange={(t) => { tap(); if (t === 'settings') show({ type: 'settings' }); else setTab(t) }}
+              options={([['photos', 'Photos', I.Photos], ['albums', 'Albums', I.Albums], ['favourites', 'Favourites', I.Heart], ['settings', 'Settings', I.Gear]] as const).map(([value, name, Icon]) => ({ value, label: <span className="flex flex-col items-center gap-px text-[10px] leading-3 [&_svg]:size-[18px]"><Icon />{name}</span> }))} />
           </GlassCard>
         </nav>
       )}

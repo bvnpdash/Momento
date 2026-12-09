@@ -1,6 +1,5 @@
 import { lazy, memo, Suspense, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as RPointerEvent } from 'react'
-import { GlassButton, GlassButtonGroup, GlassButtonGroupItem, GlassCard } from '@/components/liquid-glass'
-import { GlassDropdownMenu, GlassDropdownMenuContent, GlassDropdownMenuItem, GlassDropdownMenuTrigger } from '@/components/liquid-glass/glass-dropdown-menu'
+import { GlassButtonGroup, GlassButtonGroupItem, GlassCard } from '@/components/liquid-glass'
 import { RangeSlider } from '@/components/liquid-glass/controls/RangeSlider'
 import { fileUrl, native } from '@/lib/bridge'
 import { useBack } from '@/lib/back'
@@ -36,6 +35,7 @@ export function Viewer({ list, start, from, context, onClose, onHide }: Props) {
   const favourite = useStore((s) => Boolean(item) && s.meta.favourites.includes(item.id))
   const [burst, setBurst] = useState(0)
   const [show, setShow] = useState(false)
+  const [menu, setMenu] = useState(false)
   const reduce = useStore((s) => s.meta.settings.reduceEffects)
   const stage = useRef<HTMLDivElement>(null)
   useBack(true, onClose)
@@ -81,38 +81,39 @@ export function Viewer({ list, start, from, context, onClose, onHide }: Props) {
         <>
           <div className="fade absolute inset-x-0 top-0 flex items-center justify-between px-3 pt-[calc(var(--top)+8px)]">
             <IconButton label="Back" onClick={onClose}><Back /></IconButton>
-            <div className="flex gap-2">
-              {!context.trash && (
-                <IconButton label={favourite ? 'Remove from favourites' : 'Add to favourites'} onClick={() => { tap(); setFavourite([item.id], !favourite); if (!favourite) setBurst((b) => b + 1) }}>
-                  <span key={burst} className={favourite && burst ? 'pop' : ''}><Heart filled={favourite} /></span>
-                </IconButton>
-              )}
-              <IconButton label="Share" onClick={() => shareItems([item])}><Share /></IconButton>
-              <GlassDropdownMenu>
-                <GlassDropdownMenuTrigger asChild><GlassButton aria-label="More options" size="lg" className="w-12 !px-0"><More /></GlassButton></GlassDropdownMenuTrigger>
-                <GlassDropdownMenuContent align="end">
-                  <GlassDropdownMenuItem onSelect={() => { setShow(true); setChrome(false) }}>Slideshow</GlassDropdownMenuItem>
-                  {!context.trash && <GlassDropdownMenuItem onSelect={() => setPicking(true)}>{context.album ? 'Move to album' : 'Add to album'}</GlassDropdownMenuItem>}
-                  {context.album && <GlassDropdownMenuItem onSelect={() => { editAlbum(context.album!, { cover: item.id }); say('Album cover changed') }}>Use as cover</GlassDropdownMenuItem>}
-                  {context.album && <GlassDropdownMenuItem onSelect={() => removeFromAlbum(context.album!, [item.id])}>Remove from album</GlassDropdownMenuItem>}
-                  {item.kind === 'image' && <GlassDropdownMenuItem onSelect={() => native.setWallpaper({ uri: item.uri, mime: item.mime }).catch(() => say('No app can set this as wallpaper'))}>Set as wallpaper</GlassDropdownMenuItem>}
-                  {!context.trash && <GlassDropdownMenuItem onSelect={() => (context.hidden ? setHidden([item.id], false) : onHide([item]))}>{context.hidden ? 'Unhide' : 'Hide'}</GlassDropdownMenuItem>}
-                  <GlassDropdownMenuItem destructive onSelect={erase}>{context.trash || context.hidden ? 'Delete permanently' : 'Delete'}</GlassDropdownMenuItem>
-                </GlassDropdownMenuContent>
-              </GlassDropdownMenu>
-            </div>
           </div>
           {item.kind === 'image' && (
             <p className="fade pointer-events-none absolute inset-x-0 bottom-[calc(var(--bottom)+84px)] text-center text-xs text-white/80 [text-shadow:0_0_6px_#000]">
               {new Date(item.date).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
             </p>
           )}
-          <div className="fade absolute inset-x-0 bottom-[calc(var(--bottom)+12px)] flex justify-center">
+          {menu && (
+            <>
+              <button aria-label="Close menu" className="absolute inset-0 z-10 cursor-default" onClick={() => setMenu(false)} />
+              <div role="menu" className="fade absolute right-3 bottom-[calc(var(--bottom)+84px)] z-20 min-w-52 overflow-hidden rounded-2xl bg-[#1c1c1e] py-1 text-white shadow-2xl ring-1 ring-white/10">
+                {([
+                  ['Slideshow', true, () => { setShow(true); setChrome(false) }],
+                  [context.album ? 'Move to album' : 'Add to album', !context.trash, () => setPicking(true)],
+                  ['Use as cover', Boolean(context.album), () => { editAlbum(context.album!, { cover: item.id }); say('Album cover changed') }],
+                  ['Remove from album', Boolean(context.album), () => removeFromAlbum(context.album!, [item.id])],
+                  ['Set as wallpaper', item.kind === 'image', () => native.setWallpaper({ uri: item.uri, mime: item.mime }).catch(() => say('No app can set this as wallpaper'))],
+                  [context.hidden ? 'Unhide' : 'Hide', !context.trash, () => (context.hidden ? setHidden([item.id], false) : onHide([item]))],
+                ] as [string, boolean, () => void][]).filter((r) => r[1]).map(([label, , run]) => (
+                  <button key={label} role="menuitem" className="block min-h-12 w-full px-5 text-left text-[15px] active:bg-white/10" onClick={() => { setMenu(false); run() }}>{label}</button>
+                ))}
+                <button role="menuitem" className="block min-h-12 w-full px-5 text-left text-[15px] text-red-500 active:bg-white/10" onClick={() => { setMenu(false); erase() }}>{context.trash || context.hidden ? 'Delete permanently' : 'Delete'}</button>
+              </div>
+            </>
+          )}
+          <div className="fade absolute inset-x-0 bottom-[calc(var(--bottom)+12px)] z-20 flex justify-center">
             <GlassButtonGroup aria-label="Photo actions" size="lg">
-              {item.kind === 'image' && !context.trash && <GlassButtonGroupItem aria-label="Edit" onClick={() => setEditing(true)}><span className="flex items-center gap-1.5"><Edit />Edit</span></GlassButtonGroupItem>}
-              <GlassButtonGroupItem aria-label="Details" onClick={() => setInfo(true)}><span className="flex items-center gap-1.5"><Info />Details</span></GlassButtonGroupItem>
+              {!context.trash && <GlassButtonGroupItem aria-label={favourite ? 'Remove from favourites' : 'Add to favourites'} onClick={() => { tap(); setFavourite([item.id], !favourite); if (!favourite) setBurst((b) => b + 1) }}><span key={burst} className={favourite && burst ? 'pop' : ''}><Heart filled={favourite} /></span></GlassButtonGroupItem>}
+              <GlassButtonGroupItem aria-label="Share" onClick={() => shareItems([item])}><Share /></GlassButtonGroupItem>
+              {item.kind === 'image' && !context.trash && <GlassButtonGroupItem aria-label="Edit" onClick={() => setEditing(true)}><Edit /></GlassButtonGroupItem>}
+              <GlassButtonGroupItem aria-label="Details" onClick={() => setInfo(true)}><Info /></GlassButtonGroupItem>
               {context.trash && <GlassButtonGroupItem aria-label="Restore" onClick={() => { restoreItems([item]); say('Restored') }}>Restore</GlassButtonGroupItem>}
               <GlassButtonGroupItem aria-label={context.trash || context.hidden ? 'Delete permanently' : 'Delete'} onClick={erase}><Trash /></GlassButtonGroupItem>
+              <GlassButtonGroupItem aria-label="More options" onClick={() => setMenu((m) => !m)}><More /></GlassButtonGroupItem>
             </GlassButtonGroup>
           </div>
         </>

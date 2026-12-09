@@ -8,7 +8,6 @@ import { getState, importBackup, refresh, update, useStore } from '@/lib/store'
 import type { Settings } from '@/lib/types'
 import { Page } from '@/ui/common'
 import { AboutScreen, VERSION } from './About'
-import { AcknowledgementsScreen } from './Acknowledgements'
 import { PrivacyScreen } from './Privacy'
 import { formatSize } from '@/lib/logic'
 import { say } from '@/ui/actions'
@@ -21,7 +20,7 @@ const Section = ({ title, children }: { title: string; children: React.ReactNode
 export function SettingsScreen({ onBack, onChangePin }: { onBack: () => void; onChangePin: () => void }) {
   const s = useStore((x) => x.meta.settings)
   const access = useStore((x) => x.access)
-  const [sheet, setSheet] = useState<'' | 'about' | 'notices' | 'privacy'>('')
+  const [sheet, setSheet] = useState<'' | 'about' | 'privacy'>('')
   const items = useStore((x) => x.items)
   return (
     <Page title="Settings" onBack={onBack}>
@@ -67,12 +66,10 @@ export function SettingsScreen({ onBack, onChangePin }: { onBack: () => void; on
           <div className="text-center"><div className="wordmark text-lg">MOMENTO</div><div className="text-xs text-muted">Every moment, beautifully kept.</div><div className="mt-1 text-xs text-muted">Version {VERSION}</div></div>
           <button className="row" onClick={() => setSheet('about')}>About MOMENTO</button>
           <button className="row" onClick={() => setSheet('privacy')}>Privacy Policy</button>
-          <button className="row" onClick={() => setSheet('notices')}>Third-party acknowledgements</button>
         </Section>
       </div>
-      {sheet === 'about' && <AboutScreen onBack={() => setSheet('')} onPrivacy={() => setSheet('privacy')} onNotices={() => setSheet('notices')} />}
+      {sheet === 'about' && <AboutScreen onBack={() => setSheet('')} onPrivacy={() => setSheet('privacy')} />}
       {sheet === 'privacy' && <PrivacyScreen onBack={() => setSheet('')} />}
-      {sheet === 'notices' && <AcknowledgementsScreen onBack={() => setSheet('')} />}
     </Page>
   )
 }
