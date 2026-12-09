@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { formatDuration, layoutRows, visibleRange, type Row } from '@/lib/logic'
-import { useStore } from '@/lib/store'
+import { update, useStore } from '@/lib/store'
 import { tap } from '@/lib/haptics'
 import type { MediaItem } from '@/lib/types'
 import { Thumb } from './Thumb'
@@ -44,6 +44,26 @@ export function Grid({ items, selection, onOpen, header, grouping }: Props) {
   }
   const cancel = () => clearTimeout(press.current.timer)
 
+  // Drag after a long press to select a run of photos; near the edge the list scrolls.
+  const index = useMemo(() => new Map(items.map((it, n) => [it.id, n])), [items])
+  const drag = useRef({ on: false, anchor: 0, base: new Set<string>(), y: 0 })
+  const run = (to: number) => {
+    const d = drag.current
+    const [a, b] = d.anchor < to ? [d.anchor, to] : [to, d.anchor]
+    selection.set(new Set([...d.base, ...items.slice(a, b + 1).map((i) => i.id)]))
+  }
+  useEffect(() => {
+    const s = scroller.current!
+    const stop = (e: TouchEvent) => { if (drag.current.on && e.cancelable) e.preventDefault() }
+    s.addEventListener('touchmove', stop, { passive: false })
+    const t = window.setInterval(() => { const d = drag.current; if (d.on && d.y) s.scrollTop += d.y }, 32)
+    return () => { s.removeEventListener('touchmove', stop); clearInterval(t) }
+  }, [])
+
+  // Pinch to change the number of columns.
+  const pinch = useRef(0)
+  const gap2 = (t: React.TouchList) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY)
+
   // Timeline scrubber: drag the right edge to jump through a large library; a label shows the date under the thumb.
   const [scrub, setScrub] = useState<{ f: number; label: string } | null>(null)
   const labelAt = (rows: readonly Row[], pos: number) => {
@@ -64,7 +84,15 @@ export function Grid({ items, selection, onOpen, header, grouping }: Props) {
 
   return (
     <div className="relative h-full">
-    <div ref={scroller} onScroll={measure} className="scroller h-full overflow-y-auto overscroll-contain">
+    <div ref={scroller} onScroll={measure} className="scroller h-full overflow-y-auto overscroll-contain"
+      onTouchStart={(e) => { if (e.touches.length === 2) { pinch.current = gap2(e.touches); cancel() } }}
+      onTouchMove={(e) => {
+        if (e.touches.length !== 2 || !pinch.current) return
+        const r = gap2(e.touches) / pinch.current, c = settings.columns
+        const next = r > 1.3 ? c - 1 : r < 0.77 ? c + 1 : c
+        if (next !== c && next >= 2 && next <= 6) { pinch.current = gap2(e.touches); tap(); update((m) => ({ settings: { ...m.settings, columns: next } })) }
+      }}
+      onTouchEnd={() => { pinch.current = 0 }}>
       {header}
       <div ref={body} className="relative" style={{ height: layout.height }}>
         {layout.rows.slice(start, end).map((row) =>
@@ -88,12 +116,23 @@ export function Grid({ items, selection, onOpen, header, grouping }: Props) {
                     onPointerDown={(e) => {
                       const p = press.current
                       cancel()
+                      if (!e.isPrimary) return
                       Object.assign(p, { x: e.clientX, y: e.clientY, long: false })
-                      p.timer = window.setTimeout(() => { p.long = true; tap(); selection.set(new Set([...selection.ids, item.id])) }, 420)
+                      p.timer = window.setTimeout(() => { p.long = true; tap(); drag.current = { on: true, anchor: index.get(item.id) ?? 0, base: new Set(selection.ids), y: 0 }; selection.set(new Set([...selection.ids, item.id])) }, 420)
                     }}
-                    onPointerMove={(e) => { if (Math.hypot(e.clientX - press.current.x, e.clientY - press.current.y) > 10) cancel() }}
-                    onPointerUp={cancel}
-                    onPointerCancel={cancel}
+                    onPointerMove={(e) => {
+                      const d = drag.current
+                      if (d.on) {
+                        const n = index.get(document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-id]')?.getAttribute('data-id') ?? '')
+                        if (n !== undefined) run(n)
+                        const box = scroller.current!.getBoundingClientRect()
+                        d.y = e.clientY < box.top + 90 ? -14 : e.clientY > box.bottom - 120 ? 14 : 0
+                        return
+                      }
+                      if (Math.hypot(e.clientX - press.current.x, e.clientY - press.current.y) > 10) cancel()
+                    }}
+                    onPointerUp={() => { cancel(); drag.current.on = false; drag.current.y = 0 }}
+                    onPointerCancel={() => { cancel(); drag.current.on = false; drag.current.y = 0 }}
                     onContextMenu={(e) => e.preventDefault()}
                     onClick={(e) => {
                       if (press.current.long) { press.current.long = false; return }

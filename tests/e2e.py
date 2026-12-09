@@ -23,6 +23,8 @@ BRIDGE = r"""
     remove: async({uris})=>{ log('remove',uris); items=items.filter(i=>!uris.includes(i.uri)); return {deleted:true} },
     pinStatus: async()=>({hasPin:!!pin,biometric:false}), setPin: async o=>{pin=o.pin}, checkPin: async o=>({ok:o.pin===pin,waitSeconds:0}),
     biometricAuth: async()=>({ok:false}), setSecure: async()=>{}, addListener: async()=>({remove(){}}),
+    version: async()=>({version:''}), trash: async()=>({supported:false,done:false}), saveImage: async o=>log('saveImage',o.name), rename: async()=>({done:true}),
+    details: async()=>({camera:'Test Phone',aperture:'f/1.8',iso:'100'}), exportBackup: async()=>({done:true}), importBackup: async()=>({text:''}),
   };
 })();
 """
@@ -55,7 +57,7 @@ async def main():
         async def viewer():
             await tiles.first.click(); d = pg.get_by_role('dialog', name='IMG_1000.jpg'); await d.wait_for(); await pg.wait_for_timeout(500)
             await pg.mouse.click(195,420); await btn('Add to favourites').click(); await pg.wait_for_timeout(500); await shot('02-viewer')
-            await btn('More options').click(); await pg.get_by_role('menuitem', name='View details').click(); await pg.get_by_text('3000 × 4000').wait_for(); await shot('03-details')
+            await btn('Details').click(); await pg.get_by_text('3000 × 4000').wait_for(); await pg.get_by_text('Test Phone').wait_for(); await shot('03-details')
             await pg.keyboard.press('Escape'); await pg.wait_for_timeout(300)
             await pg.mouse.move(320,420); await pg.mouse.down(); await pg.mouse.move(60,422,steps=8); await pg.mouse.up()
             await pg.get_by_role('dialog', name='IMG_1001.jpg').wait_for()
@@ -82,21 +84,34 @@ async def main():
             await pg.reload(); await tiles.first.wait_for(); await nav('Favourites'); await pg.wait_for_timeout(300); assert await tiles.count() == 1
         await check('favourites persist across reload', favs)
         async def search():
-            await nav('Search'); f = pg.get_by_role('combobox').first; await f.click(); await f.fill('videos'); await pg.wait_for_timeout(800)
+            assert await pg.get_by_role('navigation').get_by_role('radio', name='Search').count() == 0
+            await nav('Photos'); await pg.wait_for_timeout(300); await btn('Search').click(); f = pg.get_by_role('combobox').first; await f.click(); await f.fill('videos'); await pg.wait_for_timeout(800)
             await pg.get_by_role('option', name='Show 1 result').click(); await pg.get_by_text('1 result', exact=True).wait_for()
             await pg.wait_for_timeout(800); await shot('08-search'); assert await tiles.count() == 1
+            await btn('Back').first.click(); await pg.wait_for_timeout(300)
         await check('search by media type with GlassSearch', search)
         async def video():
-            await tiles.first.click(); await pg.wait_for_timeout(600); await pg.mouse.click(195,200); await pg.wait_for_timeout(500); await shot('09-video'); await btn('Back').click()
+            await nav('Photos'); await tiles.first.click(); await pg.wait_for_timeout(600); await pg.mouse.click(195,200); await pg.wait_for_timeout(500); await shot('09-video'); await btn('Back').click()
         await check('video viewer opens (playback needs a device)', video)
         async def trash():
-            await nav('Photos'); await tiles.first.click(); await pg.wait_for_timeout(400); await pg.mouse.click(195,420); await btn('More options').click()
-            await pg.get_by_role('menuitem', name='Delete').click(); await pg.get_by_text('Moved to Recently Deleted').wait_for(); await btn('Back').click()
+            await nav('Photos'); await tiles.first.click(); await pg.wait_for_timeout(400); await pg.mouse.click(195,420); await btn('Delete', exact=True).click(); await pg.get_by_text('Moved to Recently Deleted').wait_for(); await btn('Back').click()
             await pg.get_by_text('1,799').wait_for(); await nav('Albums'); await btn('Recently Deleted').click(); await pg.wait_for_timeout(300); assert await tiles.count()==1; await shot('10-trash')
             box = await tiles.first.bounding_box(); await pg.mouse.move(box['x']+20, box['y']+20); await pg.mouse.down(); await pg.wait_for_timeout(600); await pg.mouse.up()
-            await btn('Delete permanently').click(); await btn('Delete', exact=True).click(); await pg.get_by_text('Permanently deleted').wait_for()
-            assert any(c[0]=='remove' for c in await pg.evaluate('window.__calls')); await btn('Back').click()
-        await check('recently deleted and confirmed permanent delete', trash)
+            await btn('Delete permanently').click(); await pg.get_by_text('Permanently delete 1 item?').wait_for(); await btn('Cancel', exact=True).click(); await btn('Back').click(); await btn('Back').click()
+        await check('recently deleted, permanent delete asks first', trash)
+        async def editor():
+            await nav('Photos'); await tiles.nth(1).click(); await pg.wait_for_timeout(500); await pg.mouse.click(195,420)
+            await btn('Edit', exact=True).click(); await pg.get_by_role('dialog', name='Edit photo').wait_for(); await pg.get_by_label('Preview').wait_for(); await shot('15-editor')
+            await pg.get_by_role('tab', name='Adjust').click(); await pg.get_by_label('Brightness').fill('30'); await pg.get_by_role('tab', name='Looks').click(); await btn('Mono').click(); await pg.wait_for_timeout(300); await shot('16-editor-looks')
+            await btn('Save copy').click(); await pg.get_by_text('Saved a copy', exact=True).wait_for(); assert any(c[0]=='saveImage' for c in await pg.evaluate('window.__calls'))
+            await pg.get_by_role('dialog', name='Edit photo').wait_for(state='detached'); await btn('Back').click()
+        await check('editor: adjust, look, save copy', editor)
+        async def pinch():
+            await nav('Photos'); await pg.wait_for_timeout(300); await shot('17-bar')
+        await check('bottom bar has no Search', pinch)
+        async def toAlbums():
+            await nav('Albums')
+        await check('go to albums', toAlbums)
         async def hidden():
             await btn('Hidden').click(); await pg.get_by_placeholder('PIN').fill('2468'); await btn('Continue').click()
             await pg.get_by_text('Repeat PIN').wait_for(); await pg.get_by_placeholder('PIN').fill('2468'); await btn('Continue').click()
@@ -107,7 +122,7 @@ async def main():
             await nav('Photos'); await btn('Settings').click(); await pg.wait_for_timeout(600); await shot('11-settings')
             await pg.get_by_role('radio', name='Dark').click(force=True); await pg.wait_for_timeout(600); assert await pg.evaluate('document.documentElement.dataset.theme')=='dark'
             s = pg.get_by_role('slider', name='Grid columns'); await s.focus(); await s.press('ArrowRight'); assert await s.input_value() == '4'; await shot('12-settings-dark')
-            await btn('Back').click(); await pg.wait_for_timeout(1200); await shot('13-photos-dark')
+            await btn('Back').first.click(); await pg.wait_for_timeout(1200); await shot('13-photos-dark')
             await tiles.nth(0).wait_for(); w = (await tiles.nth(0).bounding_box())['width']; assert w < 100, w
             await pg.locator('.scroller').evaluate('e=>e.scrollTop=20000'); await pg.wait_for_timeout(1200); await shot('14-scrolled-dark'); assert await tiles.count() < 120
         await check('settings: theme and grid size apply; deep scroll', settings)

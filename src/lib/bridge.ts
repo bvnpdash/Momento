@@ -1,5 +1,5 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core'
-import type { Access, MediaItem } from './types'
+import type { Access, Exif, MediaItem } from './types'
 
 /** The native side: android/app/src/main/java/com/zlitch/momento/MomentoPlugin.java */
 export interface Native {
@@ -19,6 +19,13 @@ export interface Native {
   checkPin(o: { pin: string }): Promise<{ ok: boolean; waitSeconds: number }>
   biometricAuth(): Promise<{ ok: boolean }>
   setSecure(o: { secure: boolean }): Promise<void>
+  version(): Promise<{ version: string }>
+  trash(o: { uris: string[]; on: boolean }): Promise<{ supported: boolean; done: boolean }>
+  saveImage(o: { data: string; name: string }): Promise<void>
+  rename(o: { uri: string; name: string }): Promise<{ done: boolean }>
+  details(o: { uri: string }): Promise<Exif>
+  exportBackup(o: { text: string; name: string }): Promise<{ done: boolean }>
+  importBackup(): Promise<{ text: string }>
   addListener(event: 'mediaChanged', fn: () => void): Promise<PluginListenerHandle>
 }
 

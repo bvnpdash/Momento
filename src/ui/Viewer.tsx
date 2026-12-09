@@ -1,21 +1,22 @@
-import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as RPointerEvent } from 'react'
+import { lazy, memo, Suspense, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as RPointerEvent } from 'react'
 import { GlassButton, GlassButtonGroup, GlassButtonGroupItem, GlassCard } from '@/components/liquid-glass'
 import { GlassDropdownMenu, GlassDropdownMenuContent, GlassDropdownMenuItem, GlassDropdownMenuTrigger } from '@/components/liquid-glass/glass-dropdown-menu'
 import { RangeSlider } from '@/components/liquid-glass/controls/RangeSlider'
 import { fileUrl, native } from '@/lib/bridge'
 import { useBack } from '@/lib/back'
 import { formatDuration, formatSize } from '@/lib/logic'
-import { editAlbum, removeFromAlbum, setFavourite, setHidden, useStore } from '@/lib/store'
+import { editAlbum, refresh, removeFromAlbum, setFavourite, setHidden, useStore } from '@/lib/store'
 import { tap } from '@/lib/haptics'
-import type { MediaItem } from '@/lib/types'
-import { AlbumPicker, deleteForever, moveToTrash, say, shareItems } from './actions'
-import { Confirm, IconButton, Sheet } from './common'
-import { Back, Heart, Mute, Pause, Play, Share, Volume, More } from './icons'
+import type { Exif, MediaItem } from '@/lib/types'
+import { AlbumPicker, deleteForever, moveToTrash, restoreItems, say, shareItems } from './actions'
+import { Confirm, IconButton, Prompt, Sheet } from './common'
+import { Back, Trash, Edit, Heart, Info, Mute, Pause, Play, Share, Volume, More } from './icons'
 import { useThumb } from './Thumb'
 
 export type ViewerContext = { album?: string; hidden?: boolean; trash?: boolean }
 type Props = { list: MediaItem[]; start: string; from?: DOMRect; context: ViewerContext; onClose: () => void; onHide: (items: MediaItem[]) => void }
 
+const Editor = lazy(() => import('./Editor'))
 const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
 export function Viewer({ list, start, from, context, onClose, onHide }: Props) {
@@ -29,6 +30,9 @@ export function Viewer({ list, start, from, context, onClose, onHide }: Props) {
   const [info, setInfo] = useState(false)
   const [picking, setPicking] = useState(false)
   const [erasing, setErasing] = useState(false)
+  const [editing, setEditing] = useState(false)
+  const [renaming, setRenaming] = useState(false)
+  const [exif, setExif] = useState<Exif>({})
   const favourite = useStore((s) => Boolean(item) && s.meta.favourites.includes(item.id))
   const [burst, setBurst] = useState(0)
   const [show, setShow] = useState(false)
@@ -36,6 +40,14 @@ export function Viewer({ list, start, from, context, onClose, onHide }: Props) {
   const stage = useRef<HTMLDivElement>(null)
   useBack(true, onClose)
   useEffect(() => { if (!item) onClose(); else if (item.id !== id) setId(item.id) }, [item?.id])
+
+  useEffect(() => {
+    if (!info || !item) return
+    let live = true
+    setExif({})
+    native.details({ uri: item.uri }).then((x) => { if (live) setExif(x) }).catch(() => {})
+    return () => { live = false }
+  }, [info, item?.uri])
 
   // The photo grows out of the thumbnail that was tapped.
   useLayoutEffect(() => {
@@ -55,6 +67,7 @@ export function Viewer({ list, start, from, context, onClose, onHide }: Props) {
   }, [show, index, item?.id])
 
   if (!item) return null
+  const erase = () => (context.trash || context.hidden ? setErasing(true) : moveToTrash([item]))
   const go = (step: number) => { const next = list[index + step]; if (next) setId(next.id) }
 
   return (
@@ -79,22 +92,29 @@ export function Viewer({ list, start, from, context, onClose, onHide }: Props) {
                 <GlassDropdownMenuTrigger asChild><GlassButton aria-label="More options" size="lg" className="w-12 !px-0"><More /></GlassButton></GlassDropdownMenuTrigger>
                 <GlassDropdownMenuContent align="end">
                   <GlassDropdownMenuItem onSelect={() => { setShow(true); setChrome(false) }}>Slideshow</GlassDropdownMenuItem>
-                  <GlassDropdownMenuItem onSelect={() => setInfo(true)}>View details</GlassDropdownMenuItem>
                   {!context.trash && <GlassDropdownMenuItem onSelect={() => setPicking(true)}>{context.album ? 'Move to album' : 'Add to album'}</GlassDropdownMenuItem>}
                   {context.album && <GlassDropdownMenuItem onSelect={() => { editAlbum(context.album!, { cover: item.id }); say('Album cover changed') }}>Use as cover</GlassDropdownMenuItem>}
                   {context.album && <GlassDropdownMenuItem onSelect={() => removeFromAlbum(context.album!, [item.id])}>Remove from album</GlassDropdownMenuItem>}
                   {item.kind === 'image' && <GlassDropdownMenuItem onSelect={() => native.setWallpaper({ uri: item.uri, mime: item.mime }).catch(() => say('No app can set this as wallpaper'))}>Set as wallpaper</GlassDropdownMenuItem>}
                   {!context.trash && <GlassDropdownMenuItem onSelect={() => (context.hidden ? setHidden([item.id], false) : onHide([item]))}>{context.hidden ? 'Unhide' : 'Hide'}</GlassDropdownMenuItem>}
-                  <GlassDropdownMenuItem destructive onSelect={() => (context.trash || context.hidden ? setErasing(true) : moveToTrash([item]))}>{context.trash || context.hidden ? 'Delete permanently' : 'Delete'}</GlassDropdownMenuItem>
+                  <GlassDropdownMenuItem destructive onSelect={erase}>{context.trash || context.hidden ? 'Delete permanently' : 'Delete'}</GlassDropdownMenuItem>
                 </GlassDropdownMenuContent>
               </GlassDropdownMenu>
             </div>
           </div>
           {item.kind === 'image' && (
-            <p className="fade pointer-events-none absolute inset-x-0 bottom-[calc(var(--bottom)+20px)] text-center text-xs text-white/80 [text-shadow:0_0_6px_#000]">
+            <p className="fade pointer-events-none absolute inset-x-0 bottom-[calc(var(--bottom)+84px)] text-center text-xs text-white/80 [text-shadow:0_0_6px_#000]">
               {new Date(item.date).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
             </p>
           )}
+          <div className="fade absolute inset-x-0 bottom-[calc(var(--bottom)+12px)] flex justify-center">
+            <GlassButtonGroup aria-label="Photo actions" size="lg">
+              {item.kind === 'image' && !context.trash && <GlassButtonGroupItem aria-label="Edit" onClick={() => setEditing(true)}><span className="flex items-center gap-1.5"><Edit />Edit</span></GlassButtonGroupItem>}
+              <GlassButtonGroupItem aria-label="Details" onClick={() => setInfo(true)}><span className="flex items-center gap-1.5"><Info />Details</span></GlassButtonGroupItem>
+              {context.trash && <GlassButtonGroupItem aria-label="Restore" onClick={() => { restoreItems([item]); say('Restored') }}>Restore</GlassButtonGroupItem>}
+              <GlassButtonGroupItem aria-label={context.trash || context.hidden ? 'Delete permanently' : 'Delete'} onClick={erase}><Trash /></GlassButtonGroupItem>
+            </GlassButtonGroup>
+          </div>
         </>
       )}
 
@@ -109,13 +129,24 @@ export function Viewer({ list, start, from, context, onClose, onHide }: Props) {
               ['Type', item.mime],
               ...(item.kind === 'video' ? [['Duration', formatDuration(item.duration)]] : []),
               ['Location', item.path ? item.path + item.name : 'Not available'],
+              ...([['Camera', exif.camera], ['Lens', exif.lens], ['Aperture', exif.aperture], ['Shutter', exif.exposure], ['ISO', exif.iso], ['Focal length', exif.focal]] as [string, string | undefined][]).filter((r): r is [string, string] => Boolean(r[1])),
             ] as [string, string][]).map(([k, v]) => (
               <div key={k}><dt className="text-xs text-muted">{k}</dt><dd className="break-all">{v}</dd></div>
             ))}
           </dl>
+          {!context.trash && <button className="mt-4 min-h-11 rounded-full bg-surface px-5 text-sm font-semibold" onClick={() => { setInfo(false); setRenaming(true) }}>Rename file</button>}
         </Sheet>
       )}
       <Confirm slide open={erasing} title="Permanently delete this item?" text="The file is removed from your device for every app. This can’t be undone." action="Delete" onClose={() => setErasing(false)} onConfirm={() => { setErasing(false); deleteForever([item]) }} />
+      <Prompt open={renaming} title="Rename file" label="File name" action="Rename" initial={item.name} onClose={() => setRenaming(false)} onSubmit={async (value) => {
+        const ext = item.name.match(/\.[A-Za-z0-9]+$/)?.[0] ?? ''
+        const name = value.replace(/[\\/:*?"<>|]/g, '').trim()
+        if (!name) return 'Enter a name.'
+        const r = await native.rename({ uri: item.uri, name: /\.[A-Za-z0-9]+$/.test(name) ? name : name + ext }).catch(() => null)
+        setRenaming(false)
+        if (r?.done) { say('Renamed'); refresh() } else say('Could not rename')
+      }} />
+      {editing && <Suspense fallback={null}><Editor item={item} onClose={() => setEditing(false)} /></Suspense>}
       {picking && <AlbumPicker ids={[item.id]} from={context.album} onClose={() => setPicking(false)} />}
     </div>
   )
@@ -204,7 +235,7 @@ function Pager({ list, index, onStep, onTap, onDismiss, controls }: { list: Medi
         const it = list[index + o]
         if (!it) return null
         return (
-          <div key={it.id} aria-hidden={o !== 0} className={`absolute inset-0 ${moving ? '' : 'transition-transform duration-200'}`} style={{ transform: `translate(calc(${o * 100}% + ${o * 16 + drag.x}px), ${drag.y}px)` }}>
+          <div key={it.id} aria-hidden={o !== 0} className={`pane absolute inset-0 ${moving ? '' : 'transition-transform duration-200'}`} style={{ transform: `translate(calc(${o * 100}% + ${o * 16 + drag.x}px), ${drag.y}px)` }}>
             {it.kind === 'video'
               ? <Video item={it} active={o === 0} controls={controls} />
               : <Photo item={it} zoom={o === 0 ? zoom : undefined} moving={moving} />}
@@ -216,7 +247,7 @@ function Pager({ list, index, onStep, onTap, onDismiss, controls }: { list: Medi
 }
 
 /** Thumbnail first, then a screen-sized copy, then the original once the viewer zooms in. */
-function Photo({ item, zoom, moving }: { item: MediaItem; zoom?: { s: number; x: number; y: number }; moving: boolean }) {
+const Photo = memo(function Photo({ item, zoom, moving }: { item: MediaItem; zoom?: { s: number; x: number; y: number }; moving: boolean }) {
   const thumb = useThumb(item)
   const [screen, setScreen] = useState('')
   const [full, setFull] = useState('')
@@ -226,14 +257,18 @@ function Photo({ item, zoom, moving }: { item: MediaItem; zoom?: { s: number; x:
     let live = true
     if (item.mime === 'image/gif') setScreen(fileUrl(item.uri))
     else native.preview({ uri: item.uri, size: Math.min(2560, Math.round(Math.max(innerWidth, innerHeight) * devicePixelRatio)) })
-      .then(({ path }) => { if (live) setScreen(fileUrl(path)) }).catch(() => { if (live) setFailed(true) })
+      .then(async ({ path }) => {
+        // Decode before swapping, so the sharper copy never flashes in half-drawn.
+        const im = new Image(); im.src = fileUrl(path); await im.decode().catch(() => {})
+        if (live) setScreen(im.src)
+      }).catch(() => { if (live) setFailed(true) })
     return () => { live = false }
   }, [item.uri])
   useEffect(() => {
     if (!zoomed || full || item.mime === 'image/gif') return
     let live = true
-    // Capped at 8192 px, above which a WebView runs out of texture and memory.
-    native.preview({ uri: item.uri, size: Math.min(8192, Math.max(item.width, item.height, 2560)) }).then(({ path }) => { if (live) setFull(fileUrl(path)) }).catch(() => {})
+    // Capped at 4096 px: larger copies risk running a WebView out of texture memory.
+    native.preview({ uri: item.uri, size: Math.min(4096, Math.max(item.width, item.height, 2560)) }).then(({ path }) => { if (live) setFull(fileUrl(path)) }).catch(() => {})
     return () => { live = false }
   }, [zoomed])
   if (failed) return <div className="grid size-full place-items-center px-8 text-center text-sm text-white/70">This photo can no longer be opened. It may have been moved or deleted.</div>
@@ -242,9 +277,9 @@ function Photo({ item, zoom, moving }: { item: MediaItem; zoom?: { s: number; x:
       className={`size-full object-contain ${moving ? '' : 'transition-transform duration-200'}`}
       style={zoom && { transform: `translate(${zoom.x}px,${zoom.y}px) scale(${zoom.s})` }} />
   )
-}
+})
 
-function Video({ item, active, controls }: { item: MediaItem; active: boolean; controls: boolean }) {
+const Video = memo(function Video({ item, active, controls }: { item: MediaItem; active: boolean; controls: boolean }) {
   const thumb = useThumb(item)
   const ref = useRef<HTMLVideoElement>(null)
   const [playing, setPlaying] = useState(false)
@@ -276,7 +311,7 @@ function Video({ item, active, controls }: { item: MediaItem; active: boolean; c
         <button data-controls aria-label="Play" onClick={toggle} className="absolute top-1/2 left-1/2 grid size-16 -translate-1/2 place-items-center rounded-full bg-black/50"><Play filled /></button>
       )}
       {controls && !failed && (
-        <div data-controls className="absolute inset-x-3 bottom-[calc(var(--bottom)+12px)]">
+        <div data-controls className="absolute inset-x-3 bottom-[calc(var(--bottom)+84px)]">
           <GlassCard live={!reduce} className="!rounded-3xl !p-3">
             <div className="flex items-center gap-3">
               <GlassButtonGroup aria-label="Playback">
@@ -292,4 +327,4 @@ function Video({ item, active, controls }: { item: MediaItem; active: boolean; c
       )}
     </div>
   )
-}
+})

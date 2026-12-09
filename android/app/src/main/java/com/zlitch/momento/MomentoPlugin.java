@@ -6,6 +6,7 @@ import android.app.PendingIntent;
 import android.app.RecoverableSecurityException;
 import android.content.ClipData;
 import android.content.ContentResolver;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -21,10 +22,12 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.CancellationSignal;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.MediaStore;
 import android.provider.Settings;
+import android.util.Base64;
 import android.util.Size;
 import android.view.WindowManager;
 import androidx.activity.result.ActivityResult;
@@ -39,12 +42,16 @@ import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -69,6 +76,8 @@ public class MomentoPlugin extends Plugin {
     private ActivityResultLauncher<IntentSenderRequest> deleteLauncher;
     private PluginCall deleteCall;
     private List<Uri> deleteQueue = new ArrayList<>();
+    private ActivityResultLauncher<IntentSenderRequest> renameLauncher;
+    private PluginCall renameCall;
 
     @Override
     public void load() {
@@ -83,6 +92,7 @@ public class MomentoPlugin extends Plugin {
         resolver.registerContentObserver(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, observer);
         resolver.registerContentObserver(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true, observer);
         deleteLauncher = getActivity().registerForActivityResult(new ActivityResultContracts.StartIntentSenderForResult(), this::onDeleteResult);
+        renameLauncher = getActivity().registerForActivityResult(new ActivityResultContracts.StartIntentSenderForResult(), this::onRenameResult);
         io.execute(this::trimCache);
     }
 
@@ -178,6 +188,10 @@ public class MomentoPlugin extends Plugin {
         } else {
             columns.add("_data");
         }
+        if (Build.VERSION.SDK_INT >= 30) {
+            columns.add("is_trashed");
+            columns.add("date_expires");
+        }
         String where = "media_type IN (1,3) AND _size > 0";
         String[] projection = columns.toArray(new String[0]);
         ContentResolver resolver = getContext().getContentResolver();
@@ -189,6 +203,7 @@ public class MomentoPlugin extends Plugin {
             args.putString(ContentResolver.QUERY_ARG_SQL_SORT_ORDER, "_id DESC");
             args.putInt(ContentResolver.QUERY_ARG_LIMIT, limit);
             args.putInt(ContentResolver.QUERY_ARG_OFFSET, offset);
+            if (Build.VERSION.SDK_INT >= 30) args.putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_INCLUDE);
             cursor = resolver.query(files, projection, args, null);
         } else {
             cursor = resolver.query(files, projection, where, null, "_id DESC LIMIT " + limit + " OFFSET " + offset);
@@ -226,6 +241,10 @@ public class MomentoPlugin extends Plugin {
                 item.put("duration", video ? (Build.VERSION.SDK_INT >= 29 ? number(c, "duration") : durationOf(uri)) : 0);
                 item.put("bucket", text(c, "bucket_display_name"));
                 item.put("path", path);
+                if (number(c, "is_trashed") == 1) {
+                    item.put("trashed", true);
+                    item.put("expires", number(c, "date_expires") * 1000);
+                }
                 items.put(item);
             }
         }
@@ -496,6 +515,8 @@ public class MomentoPlugin extends Plugin {
     private void finish(PluginCall call, boolean deleted) {
         JSObject result = new JSObject();
         result.put("deleted", deleted);
+        result.put("done", deleted);
+        result.put("supported", true);
         call.resolve(result);
     }
 
@@ -586,5 +607,226 @@ public class MomentoPlugin extends Plugin {
             else getActivity().getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
             call.resolve();
         });
+    }
+
+    // ---- Android trash ----
+
+    @PluginMethod
+    public void trash(PluginCall call) {
+        if (Build.VERSION.SDK_INT < 30) {
+            JSObject result = new JSObject();
+            result.put("supported", false);
+            result.put("done", false);
+            call.resolve(result);
+            return;
+        }
+        if (deleteCall != null) {
+            call.reject("A deletion is already waiting");
+            return;
+        }
+        try {
+            List<Uri> uris = new ArrayList<>();
+            for (Object value : call.getArray("uris").toList()) uris.add(Uri.parse((String) value));
+            deleteCall = call;
+            PendingIntent request = MediaStore.createTrashRequest(getContext().getContentResolver(), uris, call.getBoolean("on", true));
+            deleteLauncher.launch(new IntentSenderRequest.Builder(request.getIntentSender()).build());
+        } catch (Exception e) {
+            deleteCall = null;
+            call.reject("Could not move to trash", e);
+        }
+    }
+
+    /** Changes whenever the media library does. Empty where Android cannot say. */
+    @PluginMethod
+    public void version(PluginCall call) {
+        JSObject result = new JSObject();
+        String version = "";
+        if (Build.VERSION.SDK_INT >= 30) {
+            version = MediaStore.getVersion(getContext()) + ":" + MediaStore.getGeneration(getContext(), MediaStore.VOLUME_EXTERNAL);
+        }
+        result.put("version", version);
+        call.resolve(result);
+    }
+
+    // ---- Edited copies, rename, camera details ----
+
+    @PluginMethod
+    public void saveImage(PluginCall call) {
+        if (Build.VERSION.SDK_INT < 29 && !granted(Manifest.permission.WRITE_EXTERNAL_STORAGE)) {
+            requestPermissionForAlias("write", call, "onWriteImage");
+            return;
+        }
+        io.execute(() -> {
+            Uri created = null;
+            ContentResolver resolver = getContext().getContentResolver();
+            try {
+                byte[] bytes = Base64.decode(call.getString("data", ""), Base64.DEFAULT);
+                String name = new File(call.getString("name", "edit.jpg")).getName();
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+                values.put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg");
+                if (Build.VERSION.SDK_INT >= 29) {
+                    values.put(MediaStore.MediaColumns.RELATIVE_PATH, "Pictures/Momento");
+                    values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+                } else {
+                    File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "Momento");
+                    dir.mkdirs();
+                    values.put("_data", new File(dir, System.currentTimeMillis() + "_" + name).getAbsolutePath());
+                }
+                created = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+                if (created == null) throw new java.io.IOException("No destination");
+                try (OutputStream out = resolver.openOutputStream(created)) {
+                    out.write(bytes);
+                }
+                if (Build.VERSION.SDK_INT >= 29) {
+                    ContentValues published = new ContentValues();
+                    published.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                    resolver.update(created, published, null, null);
+                }
+                call.resolve();
+            } catch (Exception | OutOfMemoryError e) {
+                if (created != null) resolver.delete(created, null, null);
+                call.reject("Could not save the copy");
+            }
+        });
+    }
+
+    @PermissionCallback
+    private void onWriteImage(PluginCall call) {
+        if (granted(Manifest.permission.WRITE_EXTERNAL_STORAGE)) saveImage(call);
+        else call.reject("Storage permission is needed to save");
+    }
+
+    @PluginMethod
+    public void rename(PluginCall call) {
+        if (renameCall != null) {
+            call.reject("A rename is already waiting");
+            return;
+        }
+        renameCall = call;
+        if (Build.VERSION.SDK_INT >= 30) {
+            try {
+                List<Uri> uris = new ArrayList<>();
+                uris.add(Uri.parse(call.getString("uri", "")));
+                PendingIntent request = MediaStore.createWriteRequest(getContext().getContentResolver(), uris);
+                renameLauncher.launch(new IntentSenderRequest.Builder(request.getIntentSender()).build());
+            } catch (Exception e) {
+                renamed(false);
+            }
+        } else {
+            applyRename(true);
+        }
+    }
+
+    private void applyRename(boolean mayAsk) {
+        try {
+            ContentValues values = new ContentValues();
+            values.put(MediaStore.MediaColumns.DISPLAY_NAME, new File(renameCall.getString("name", "")).getName());
+            renamed(getContext().getContentResolver().update(Uri.parse(renameCall.getString("uri", "")), values, null, null) > 0);
+        } catch (SecurityException e) {
+            if (mayAsk && Build.VERSION.SDK_INT == 29 && e instanceof RecoverableSecurityException) {
+                PendingIntent action = ((RecoverableSecurityException) e).getUserAction().getActionIntent();
+                renameLauncher.launch(new IntentSenderRequest.Builder(action.getIntentSender()).build());
+            } else {
+                renamed(false);
+            }
+        } catch (Exception e) {
+            renamed(false);
+        }
+    }
+
+    private void onRenameResult(ActivityResult result) {
+        if (renameCall == null) return;
+        if (result.getResultCode() == Activity.RESULT_OK) applyRename(false);
+        else renamed(false);
+    }
+
+    private void renamed(boolean ok) {
+        PluginCall call = renameCall;
+        renameCall = null;
+        if (call == null) return;
+        JSObject result = new JSObject();
+        result.put("done", ok);
+        call.resolve(result);
+    }
+
+    @PluginMethod
+    public void details(PluginCall call) {
+        io.execute(() -> {
+            JSObject result = new JSObject();
+            try (InputStream in = getContext().getContentResolver().openInputStream(Uri.parse(call.getString("uri", "")))) {
+                ExifInterface exif = new ExifInterface(in);
+                String make = exif.getAttribute(ExifInterface.TAG_MAKE), model = exif.getAttribute(ExifInterface.TAG_MODEL);
+                if (model != null) result.put("camera", make == null || model.startsWith(make) ? model : make + " " + model);
+                if (Build.VERSION.SDK_INT >= 30) result.put("lens", exif.getAttribute(ExifInterface.TAG_LENS_MODEL));
+                String aperture = exif.getAttribute(ExifInterface.TAG_F_NUMBER);
+                if (aperture != null) result.put("aperture", "f/" + aperture);
+                double seconds = exif.getAttributeDouble(ExifInterface.TAG_EXPOSURE_TIME, 0);
+                if (seconds > 0) result.put("exposure", seconds < 1 ? "1/" + Math.round(1 / seconds) + " s" : seconds + " s");
+                result.put("iso", exif.getAttribute(ExifInterface.TAG_ISO_SPEED_RATINGS));
+                double focal = exif.getAttributeDouble(ExifInterface.TAG_FOCAL_LENGTH, 0);
+                if (focal > 0) result.put("focal", focal + " mm");
+            } catch (Exception ignored) {
+                // Videos and files without camera data simply have none to show.
+            }
+            call.resolve(result);
+        });
+    }
+
+    // ---- Backup of albums, favourites and Hidden ----
+
+    @PluginMethod
+    public void exportBackup(PluginCall call) {
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("application/json").putExtra(Intent.EXTRA_TITLE, call.getString("name", "momento-backup.json"));
+        startActivityForResult(call, intent, "onExport");
+    }
+
+    @ActivityCallback
+    private void onExport(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        JSObject answer = new JSObject();
+        Intent data = result.getData();
+        if (result.getResultCode() != Activity.RESULT_OK || data == null || data.getData() == null) {
+            answer.put("done", false);
+            call.resolve(answer);
+            return;
+        }
+        try (OutputStream out = getContext().getContentResolver().openOutputStream(data.getData(), "wt")) {
+            out.write(call.getString("text", "").getBytes(StandardCharsets.UTF_8));
+            answer.put("done", true);
+            call.resolve(answer);
+        } catch (Exception e) {
+            call.reject("Could not write the backup", e);
+        }
+    }
+
+    @PluginMethod
+    public void importBackup(PluginCall call) {
+        startActivityForResult(call, new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), "onImport");
+    }
+
+    @ActivityCallback
+    private void onImport(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        JSObject answer = new JSObject();
+        Intent data = result.getData();
+        if (result.getResultCode() != Activity.RESULT_OK || data == null || data.getData() == null) {
+            answer.put("text", "");
+            call.resolve(answer);
+            return;
+        }
+        try (InputStream in = getContext().getContentResolver().openInputStream(data.getData())) {
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            byte[] buffer = new byte[8192];
+            for (int n; (n = in.read(buffer)) > 0; ) {
+                bytes.write(buffer, 0, n);
+                if (bytes.size() > 10_000_000) throw new java.io.IOException("File too large");
+            }
+            answer.put("text", new String(bytes.toByteArray(), StandardCharsets.UTF_8));
+            call.resolve(answer);
+        } catch (Exception e) {
+            call.reject("Could not read the backup", e);
+        }
     }
 }

@@ -8,10 +8,11 @@ import { isDevice, native } from '@/lib/bridge'
 import { useBack } from '@/lib/back'
 import { tap } from '@/lib/haptics'
 import { useLibrary } from '@/lib/library'
-import { daysLeft, sortItems } from '@/lib/logic'
+import { cleanupItems, daysLeft, formatSize, onThisDay, sortItems, type CleanupKind } from '@/lib/logic'
 import { deleteAlbum, editAlbum, refresh, removeFromAlbum, restore, setFavourite, setHidden, setState, update, useStore } from '@/lib/store'
 import type { MediaItem } from '@/lib/types'
-import { AlbumPicker, deleteForever, moveToTrash, say, shareItems } from '@/ui/actions'
+import { AlbumPicker, deleteForever, moveToTrash, restoreItems, say, shareItems } from '@/ui/actions'
+import { Thumb } from '@/ui/Thumb'
 import { Confirm, Empty, IconButton, Page, Prompt } from '@/ui/common'
 import { Grid, type Selection } from '@/ui/Grid'
 import { Viewer, type ViewerContext } from '@/ui/Viewer'
@@ -22,7 +23,7 @@ import { SettingsScreen } from '@/screens/Settings'
 import { Lock, type LockMode } from '@/screens/Lock'
 
 type Tab = 'photos' | 'albums' | 'favourites' | 'search'
-type Overlay = { type: 'album'; ref: AlbumRef } | { type: 'settings' } | { type: 'trash' } | { type: 'hidden' } | null
+type Overlay = { type: 'album'; ref: AlbumRef } | { type: 'settings' } | { type: 'trash' } | { type: 'hidden' } | { type: 'cleanup' } | null
 type Viewing = { ids: string[]; start: string; from?: DOMRect; context: ViewerContext } | null
 
 function useTheme() {
@@ -75,6 +76,7 @@ export function App() {
   const [picking, setPicking] = useState(false)
   const [adding, setAdding] = useState(false)
   const [renaming, setRenaming] = useState(false)
+  const [cleanKind, setCleanKind] = useState<CleanupKind>('videos')
   const [removing, setRemoving] = useState(false)
   const [erasing, setErasing] = useState<MediaItem[] | null>(null)
   const [lock, setLock] = useState<{ mode: LockMode; then: () => void } | null>(null)
@@ -90,10 +92,13 @@ export function App() {
   const albumName = album?.name ?? SMART.find(([id]) => id === albumRef?.id)?.[1] ?? ''
   const photos = useMemo(() => sortItems(library, meta.settings.sort), [library, meta.settings.sort])
   const favourites = useMemo(() => { const f = new Set(meta.favourites); return sortItems(library.filter((i) => f.has(i.id)), meta.settings.favSort) }, [library, meta.favourites, meta.settings.favSort])
-  const trashed = useMemo(() => { const by = new Map(items.map((i) => [i.id, i])); return meta.trash.flatMap((t) => by.get(t.id) ?? []) }, [items, meta.trash])
-  const hidden = useMemo(() => { const h = new Set(meta.hidden), t = new Set(meta.trash.map((x) => x.id)); return sortItems(items.filter((i) => h.has(i.id) && !t.has(i.id)), meta.settings.sort) }, [items, meta.hidden, meta.trash, meta.settings.sort])
+  // MOMENTO's own list (older Android) plus whatever Android itself has in its trash (11+).
+  const trashed = useMemo(() => { const by = new Map(items.map((i) => [i.id, i])); const own = meta.trash.flatMap((t) => by.get(t.id) ?? []); const seen = new Set(own.map((i) => i.id)); return [...own, ...items.filter((i) => i.trashed && !seen.has(i.id))] }, [items, meta.trash])
+  const memories = useMemo(() => sortItems(onThisDay(library), 'newest'), [library])
+  const cleanup = useMemo(() => (overlay?.type === 'cleanup' ? cleanupItems(library, cleanKind) : []), [overlay?.type, library, cleanKind])
+  const hidden = useMemo(() => { const h = new Set(meta.hidden), t = new Set(meta.trash.map((x) => x.id)); return sortItems(items.filter((i) => h.has(i.id) && !t.has(i.id) && !i.trashed), meta.settings.sort) }, [items, meta.hidden, meta.trash, meta.settings.sort])
   const expired = useMemo(() => { const old = new Set(meta.trash.filter((t) => daysLeft(t.at) === 0).map((t) => t.id)); return trashed.filter((i) => old.has(i.id)) }, [trashed, meta.trash])
-  const leftBy = useMemo(() => new Map(meta.trash.map((t) => [t.id, daysLeft(t.at)])), [meta.trash])
+  const leftBy = useMemo(() => { const m = new Map(meta.trash.map((t) => [t.id, daysLeft(t.at)])); for (const i of items) if (i.trashed) m.set(i.id, i.expires ? Math.max(0, Math.ceil((i.expires - Date.now()) / 86400000)) : 30); return m }, [items, meta.trash])
   const missing = meta.trash.filter((t) => !items.some((i) => i.id === t.id))
 
   const show = (next: Overlay) => { clear(); setOverlay(next) }
@@ -102,7 +107,8 @@ export function App() {
   // The viewer follows live lists, so deleting or unfavouriting moves it on.
   const viewList = useMemo(() => {
     if (!viewing) return []
-    const source = viewing.context.trash ? trashed : viewing.context.hidden ? hidden : viewing.context.album ? library.filter((i) => meta.albums.find((a) => a.id === viewing.context.album)?.items.includes(i.id)) : library
+    const inAlbum = viewing.context.album ? new Set(meta.albums.find((a) => a.id === viewing.context.album)?.items) : null
+    const source = viewing.context.trash ? trashed : viewing.context.hidden ? hidden : inAlbum ? library.filter((i) => inAlbum.has(i.id)) : library
     const by = new Map(source.map((i) => [i.id, i]))
     return viewing.ids.flatMap((id) => by.get(id) ?? [])
   }, [viewing, trashed, hidden, library, meta.albums])
@@ -133,7 +139,7 @@ export function App() {
   if (!ready) return <div className="grid h-full place-items-center"><span className="wordmark text-xl">MOMENTO</span></div>
 
   const readable = access === 'full' || access === 'partial'
-  const current = overlay?.type === 'album' ? albumItems : overlay?.type === 'hidden' ? hidden : overlay?.type === 'trash' ? trashed : tab === 'favourites' ? favourites : library
+  const current = overlay?.type === 'cleanup' ? cleanup : overlay?.type === 'album' ? albumItems : overlay?.type === 'hidden' ? hidden : overlay?.type === 'trash' ? trashed : tab === 'favourites' ? favourites : library
   const selected = current.filter((i) => ids.has(i.id))
 
   const skeleton = <div className="grid grid-cols-3 gap-0.5" aria-label="Loading" role="status">{Array.from({ length: 18 }, (_, i) => <div key={i} className="skeleton aspect-square rounded bg-surface" />)}</div>
@@ -149,6 +155,19 @@ export function App() {
         </div>
       </div>
       <h1 className="title mt-5 pb-1">Photos</h1>
+      {readable && memories.length > 0 && (
+        <section aria-label="On this day" className="mt-3 pb-2">
+          <h2 className="text-[13px] font-semibold tracking-wide">On this day</h2>
+          <div className="scroller -mx-4 mt-2 flex gap-2 overflow-x-auto px-4">
+            {memories.slice(0, 20).map((i) => (
+              <button key={i.id} aria-label={`${new Date(i.date).getFullYear()} ${i.name}`} className="relative size-24 shrink-0 overflow-hidden rounded-xl" onClick={(e) => open(memories)(i, e.currentTarget.getBoundingClientRect())}>
+                <Thumb item={i} />
+                <span className="absolute bottom-1 left-2 text-[11px] font-semibold text-white [text-shadow:0_0_4px_#000]">{new Date(i.date).getFullYear()}</span>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
       {access === 'partial' && <button className="row text-xs text-muted" onClick={async () => { await native.requestAccess(); refresh() }}>Showing the photos you selected. Manage access</button>}
       {error && <div role="alert" className="mt-2 text-sm">{error} <button className="min-h-11 underline" onClick={refresh}>Try again</button></div>}
     </div>
@@ -170,7 +189,7 @@ export function App() {
         <GlassButtonGroupItem aria-label="Cancel selection" onClick={clear}><I.Close /></GlassButtonGroupItem>
         {overlay?.type === 'trash' ? (
           <>
-            <GlassButtonGroupItem onClick={() => { restore([...ids]); clear(); say('Restored') }}>Restore</GlassButtonGroupItem>
+            <GlassButtonGroupItem onClick={() => { restoreItems(selected); clear(); say('Restored') }}>Restore</GlassButtonGroupItem>
             <GlassButtonGroupItem aria-label="Delete permanently" onClick={() => setErasing(selected)}><I.Trash /></GlassButtonGroupItem>
           </>
         ) : (
@@ -191,21 +210,22 @@ export function App() {
 
   return (
     <main className="h-full">
-      {!overlay && (
-        <div key={tab} className="screen h-full">
+      {/* Stays mounted under pages, so coming back keeps the scroll position. */}
+      {(
+        <div key={tab} inert={Boolean(overlay)} aria-hidden={Boolean(overlay)} className={`screen h-full ${overlay ? 'invisible' : ''}`}>
           {!readable && tab !== 'albums' ? <>{home}<Permission /></>
             : tab === 'photos' ? <Grid items={photos} selection={selection} onOpen={open(photos)} header={<>{home}{!photos.length && (loading ? skeleton : <Empty icon={<I.Photos />} title="No photos yet" text="Pictures and videos on this device will appear here." />)}</>} />
-            : tab === 'albums' ? <AlbumsScreen library={library} onOpen={(ref) => show({ type: 'album', ref })} onTrash={() => show({ type: 'trash' })} onHidden={openHidden} />
+            : tab === 'albums' ? <AlbumsScreen library={library} onOpen={(ref) => show({ type: 'album', ref })} onTrash={() => show({ type: 'trash' })} onHidden={openHidden} onCleanup={() => show({ type: 'cleanup' })} />
             : tab === 'favourites' ? <Grid items={favourites} selection={selection} onOpen={open(favourites)} header={favHeader} />
-            : <SearchScreen library={library} selection={selection} query={query} setQuery={setQuery} onOpen={(list, item, from) => open(list)(item, from)} />}
+            : <SearchScreen onBack={() => setTab('photos')} library={library} selection={selection} query={query} setQuery={setQuery} onOpen={(list, item, from) => open(list)(item, from)} />}
         </div>
       )}
 
-      {!overlay && ids.size === 0 && (
+      {!overlay && tab !== 'search' && ids.size === 0 && (
         <nav aria-label="Main" className="fixed bottom-[calc(var(--bottom)+10px)] left-1/2 z-10 -translate-x-1/2">
-          <GlassCard live={!reduce} className="nav-card !rounded-full !p-0">
+          <GlassCard live={false} className="nav-card !rounded-full !p-0">
             <GlassTabs aria-label="Sections" size="lg" className="!bg-transparent" value={tab} onValueChange={(t) => { tap(); setTab(t) }}
-              options={([['photos', 'Photos', I.Photos], ['albums', 'Albums', I.Albums], ['favourites', 'Favourites', I.Heart], ['search', 'Search', I.Search]] as const).map(([value, name, Icon]) => ({ value, label: <span className="flex flex-col items-center gap-px text-[10px] leading-3 [&_svg]:size-[18px]"><Icon />{name}</span> }))} />
+              options={([['photos', 'Photos', I.Photos], ['albums', 'Albums', I.Albums], ['favourites', 'Favourites', I.Heart]] as const).map(([value, name, Icon]) => ({ value, label: <span className="flex flex-col items-center gap-px text-[10px] leading-3 [&_svg]:size-[18px]"><Icon />{name}</span> }))} />
           </GlassCard>
         </nav>
       )}
@@ -228,7 +248,7 @@ export function App() {
         <Page title="Recently Deleted" onBack={() => (ids.size ? clear() : setOverlay(null))}>
           <Grid grouping={false} items={trashed} selection={selection} onOpen={open(trashed, { trash: true })} header={
             <div className="px-4 pb-3">
-              <p className="text-xs text-muted">This list belongs to MOMENTO and is not Android’s trash. Files stay on your device, visible to other apps, until you delete them permanently. Long-press to restore.</p>
+              <p className="text-xs text-muted">Deleted items wait here for 30 days. On Android 11 and newer this is Android’s own trash and Android removes them when time is up. On older versions this is MOMENTO’s list and the files stay visible to other apps until you delete them permanently. Long-press to restore.</p>
               {trashed.length > 0 && <div className="mt-2"><GlassBadge>{`Kept 30 days · fewest left ${Math.min(...trashed.map((i) => leftBy.get(i.id) ?? 30))}`}</GlassBadge></div>}
               {expired.length > 0 && (
                 <div className="mt-3 rounded-xl bg-surface p-3 text-xs">
@@ -243,6 +263,20 @@ export function App() {
                   {access === 'full' && !loading && <button className="ml-2 min-h-11 underline" onClick={() => update((m) => ({ trash: m.trash.filter((t) => !missing.includes(t)) }))}>Clear from list</button>}
                 </div>
               )}
+            </div>
+          } />
+        </Page>
+      )}
+
+      {overlay?.type === 'cleanup' && (
+        <Page title="Free up space" onBack={() => (ids.size ? clear() : setOverlay(null))}>
+          <Grid grouping={false} items={cleanup} selection={selection} onOpen={open(cleanup)} header={
+            <div className="px-4 pb-3">
+              <GlassTabs aria-label="What to review" className="w-full justify-between" value={cleanKind} onValueChange={(k) => { clear(); setCleanKind(k) }}
+                options={[{ value: 'videos', label: 'Big videos' }, { value: 'screenshots', label: 'Old screenshots' }, { value: 'duplicates', label: 'Duplicates' }]} />
+              <p className="mt-2 text-xs text-muted">{cleanKind === 'videos' ? 'Videos of 50 MB or more, largest first.' : cleanKind === 'screenshots' ? 'Screenshots older than 30 days.' : 'Files with the same size and dimensions. Open each to check before deleting.'} Long-press to select; deleting moves them to Recently Deleted.</p>
+              {cleanup.length > 0 && <div className="mt-2"><GlassBadge>{`${cleanup.length} items · ${formatSize(cleanup.reduce((n, i) => n + i.size, 0))}`}</GlassBadge></div>}
+              {!cleanup.length && <Empty icon={<I.Storage />} title="Nothing to review" text="Nothing here matches right now." />}
             </div>
           } />
         </Page>

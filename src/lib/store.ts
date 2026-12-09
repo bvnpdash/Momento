@@ -1,9 +1,10 @@
 import { useSyncExternalStore } from 'react'
 import { native, isDevice } from './bridge'
+import { mergeBackup, reconcile } from './logic'
 import type { Access, MediaItem, Meta } from './types'
 
 export const defaults: Meta = {
-  favourites: [], albums: [], trash: [], hidden: [], recent: [],
+  favourites: [], albums: [], trash: [], hidden: [], recent: [], prints: {},
   settings: { theme: 'system', columns: 3, gap: 2, sort: 'newest', grouping: true, favSort: 'newest', biometric: true, groupBy: 'day', reduceEffects: false },
 }
 type State = { ready: boolean; access: Access; loading: boolean; error: string; items: MediaItem[]; meta: Meta; unlocked: boolean }
@@ -40,6 +41,7 @@ export function update(change: (m: Meta) => Partial<Meta>) {
 
 const PAGE = 500
 let generation = 0
+let loaded = ''
 /** Reads the library in pages, so the first screen appears before a large library is fully indexed. */
 export async function refresh() {
   const mine = ++generation
@@ -48,7 +50,11 @@ export async function refresh() {
     const { access } = await native.access()
     if (mine !== generation) return
     setState({ access, error: '' })
-    if (access !== 'full' && access !== 'partial') return setState({ items: [], loading: false })
+    if (access !== 'full' && access !== 'partial') { loaded = ''; return setState({ items: [], loading: false }) }
+    // Skips the re-read when Android says nothing changed. Selected-photo access does not report changes, so it always reloads.
+    const { version } = await native.version().catch(() => ({ version: '' }))
+    if (mine !== generation) return
+    if (version && access === 'full' && version === loaded) return setState({ loading: false })
     const seen = new Map<string, MediaItem>()
     const first = !state.items.length
     for (let offset = 0; ; offset += PAGE) {
@@ -60,6 +66,8 @@ export async function refresh() {
       if (done || (first && offset % (PAGE * 4) === 0)) setState({ items: [...seen.values()], loading: !done })
       if (done) break
     }
+    loaded = version
+    if (access === 'full') { const next = reconcile(state.meta, state.items); if (next) update(() => next) }
   } catch (e) {
     if (mine === generation) setState({ loading: false, error: e instanceof Error ? e.message : 'Could not read your library.' })
   }
@@ -91,6 +99,16 @@ export const removeFromAlbum = (id: string, ids: string[]) =>
   update((m) => ({ albums: m.albums.map((a) => (a.id === id ? { ...a, items: toggle(a.items, ids, false), cover: ids.includes(a.cover ?? '') ? undefined : a.cover } : a)) }))
 export const trash = (items: MediaItem[]) =>
   update((m) => ({ trash: [...items.map((i) => ({ id: i.id, name: i.name, at: Date.now() })), ...m.trash.filter((t) => !items.some((i) => i.id === t.id))] }))
+/** Mirrors an Android trash or restore straight away; the next refresh confirms it. */
+export function markTrashed(ids: string[], trashed: boolean) {
+  const set = new Set(ids)
+  loaded = ''
+  setState({ items: state.items.map((i) => (set.has(i.id) ? { ...i, trashed, expires: trashed ? Date.now() + 30 * 86400000 : 0 } : i)) })
+}
+export function importBackup(text: string) {
+  const meta = mergeBackup(state.meta, text)
+  update(() => (state.access === 'full' ? reconcile(meta, state.items) ?? meta : meta))
+}
 export const restore = (ids: string[]) => update((m) => ({ trash: m.trash.filter((t) => !ids.includes(t.id)) }))
 /** Forgets everything MOMENTO knew about files Android has removed. */
 export function forget(ids: string[]) {

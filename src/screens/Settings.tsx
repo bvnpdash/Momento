@@ -4,12 +4,12 @@ import { RangeSlider } from '@/components/liquid-glass/controls/RangeSlider'
 import { Switch } from '@/components/liquid-glass/controls/Switch'
 import { GlassSelect } from '@/components/liquid-glass/glass-select'
 import { native, isDevice } from '@/lib/bridge'
-import { refresh, update, useStore } from '@/lib/store'
+import { getState, importBackup, refresh, update, useStore } from '@/lib/store'
 import type { Settings } from '@/lib/types'
 import { Page, Sheet } from '@/ui/common'
 import { say } from '@/ui/actions'
 
-export const VERSION = '1.2.0'
+export const VERSION = '1.3.0'
 const set = (patch: Partial<Settings>) => update((m) => ({ settings: { ...m.settings, ...patch } }))
 const Section = ({ title, children }: { title: string; children: React.ReactNode }) => (
   <section className="mt-6"><h2 className="mb-2 text-xs font-semibold tracking-[0.14em] text-muted uppercase">{title}</h2><div className="space-y-4 rounded-2xl bg-surface p-4">{children}</div></section>
@@ -39,6 +39,21 @@ export function SettingsScreen({ onBack, onChangePin }: { onBack: () => void; on
           <Switch label="Unlock Hidden with biometrics" checked={s.biometric} onChange={(biometric) => set({ biometric })} />
           <button className="row" onClick={async () => { const status = await native.pinStatus().catch(() => null); if (status) onChangePin(); else say('Available in the Android app') }}>Set or change PIN</button>
           <p className="text-xs text-muted">Hidden removes items from MOMENTO’s screens only. Files are not encrypted or moved, and other apps can still see them.</p>
+        </Section>
+        <Section title="Backup">
+          <button className="row" onClick={async () => {
+            const { favourites, hidden, albums, prints } = getState().meta
+            const text = JSON.stringify({ app: 'momento', version: 1, meta: { favourites, hidden, albums, prints } })
+            const r = await native.exportBackup({ text, name: `momento-backup-${new Date().toLocaleDateString('en-CA')}.json` }).catch(() => null)
+            say(r?.done ? 'Backup saved' : r ? 'Backup cancelled' : 'Available in the Android app')
+          }}>Export albums, favourites and Hidden</button>
+          <button className="row" onClick={async () => {
+            const r = await native.importBackup().catch(() => null)
+            if (!r) return say('Available in the Android app')
+            if (!r.text) return
+            try { importBackup(r.text); say('Backup added') } catch { say('That file is not a MOMENTO backup') }
+          }}>Import a backup</button>
+          <p className="text-xs text-muted">The backup lists which files are in albums, favourites and Hidden. It never contains photos or your PIN. Importing only adds to what you have.</p>
         </Section>
         <Section title="About">
           <div className="text-center"><div className="wordmark text-lg">MOMENTO</div><div className="text-xs text-muted">Every moment, beautifully kept.</div><div className="mt-2 text-[11px] tracking-[0.2em]">BY ZLITCH</div><div className="mt-1 text-xs text-muted">Version {VERSION}</div></div>

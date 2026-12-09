@@ -26,6 +26,7 @@ button:focus-visible { outline: 2px solid #3291ff; outline-offset: 2px; }
 .screen { animation: rise 0.22s cubic-bezier(.2,.8,.2,1); }
 .sheet { animation: sheet 0.28s cubic-bezier(.32,.72,0,1); user-select: text; }
 .fade { animation: fade 0.18s; }
+.pane { will-change: transform; }
 .pop { display: flex; animation: pop 0.35s cubic-bezier(.3,1.8,.5,1); }
 .skeleton { animation: pulse 1.4s ease-in-out infinite; }
 @keyframes rise { from { opacity: 0 } }

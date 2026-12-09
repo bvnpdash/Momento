@@ -15,13 +15,26 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npx cap sync android
+      # A fixed key lets a new APK install over the old one. Without the secrets each build is signed differently.
+      - name: Restore signing key
+        env: { KEYSTORE_BASE64: "${{ secrets.KEYSTORE_BASE64 }}" }
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/momento.jks"
+            echo "KEYSTORE_FILE=$RUNNER_TEMP/momento.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::KEYSTORE_BASE64 is not set; this APK cannot update an installed one."
+          fi
       - run: chmod +x gradlew && ./gradlew assembleDebug
         working-directory: android
+        env: { KEYSTORE_PASSWORD: "${{ secrets.KEYSTORE_PASSWORD }}" }
       - uses: actions/upload-artifact@v4
         with:
           name: momento-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
-      - run: gh release delete apk-latest --yes --cleanup-tag || true
+      - if: github.ref == 'refs/heads/main'
+        run: gh release delete apk-latest --yes --cleanup-tag || true
         env: { GH_TOKEN: "${{ github.token }}" }
-      - run: gh release create apk-latest android/app/build/outputs/apk/debug/app-debug.apk --title "MOMENTO debug APK" --notes "Debug build" --target ${{ github.sha }}
+      - if: github.ref == 'refs/heads/main'
+        run: gh release create apk-latest android/app/build/outputs/apk/debug/app-debug.apk --title "MOMENTO debug APK" --notes "Debug build" --target ${{ github.sha }}
         env: { GH_TOKEN: "${{ github.token }}" }

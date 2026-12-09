@@ -8,6 +8,6 @@ export function useLibrary() {
   const hidden = useStore((s) => s.meta.hidden)
   return useMemo(() => {
     const t = new Set(trash.map((x) => x.id)), h = new Set(hidden)
-    return items.filter((i) => !t.has(i.id) && !h.has(i.id))
+    return items.filter((i) => !i.trashed && !t.has(i.id) && !h.has(i.id))
   }, [items, trash, hidden])
 }

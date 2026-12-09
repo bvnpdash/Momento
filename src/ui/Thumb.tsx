@@ -3,6 +3,8 @@ import { fileUrl, native } from '@/lib/bridge'
 import type { MediaItem } from '@/lib/types'
 
 const cache = new Map<string, string>()
+/** Images already painted once: remounting a row while scrolling must not fade them in again. */
+const seen = new Set<string>()
 let serial = 0
 
 export function useThumb(item: MediaItem | undefined, size = 384) {
@@ -28,12 +30,12 @@ export function useThumb(item: MediaItem | undefined, size = 384) {
 
 export const Thumb = memo(function Thumb({ item, size }: { item?: MediaItem; size?: number }) {
   const { src, failed, drop } = useThumb(item, size)
-  const [loaded, setLoaded] = useState(false)
+  const [, setLoaded] = useState(false)
   if (!item) return <div className="size-full bg-surface" />
   if (failed) return <div className="grid size-full place-items-center bg-surface text-[10px] text-muted">Unavailable</div>
   return (
     <div className={`size-full bg-surface ${src ? '' : 'skeleton'}`}>
-      {src && <img src={src} alt="" decoding="async" draggable={false} onLoad={() => setLoaded(true)} onError={drop} className={`size-full object-cover transition-opacity duration-200 ${loaded ? 'opacity-100' : 'opacity-0'}`} />}
+      {src && <img src={src} alt="" decoding="async" draggable={false} onLoad={() => { seen.add(src); if (seen.size > 4000) seen.delete(seen.values().next().value!); setLoaded(true) }} onError={drop} className={`size-full object-cover ${seen.has(src) ? '' : 'fade'}`} />}
     </div>
   )
 })

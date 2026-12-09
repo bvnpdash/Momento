@@ -1,4 +1,4 @@
-import type { MediaItem } from './types'
+import type { Album, MediaItem, Meta } from './types'
 
 const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december']
 
@@ -103,4 +103,60 @@ export const formatSize = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(2)} GB
 export function formatDuration(ms: number) {
   const s = Math.round(ms / 1000), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60
   return `${h ? h + ':' + String(m).padStart(2, '0') : m}:${String(s % 60).padStart(2, '0')}`
+}
+
+/** Recognises a file again if Android gives it a new id. */
+export const fingerprint = (i: MediaItem) => `${i.name}|${i.size}`
+
+const referenced = (m: Meta) => new Set([...m.favourites, ...m.hidden, ...m.trash.map((t) => t.id), ...m.albums.flatMap((a) => a.items)])
+
+/** Moves favourites, albums, Hidden and the delete list onto new ids, and records fingerprints for next time. */
+export function reconcile(m: Meta, items: readonly MediaItem[]): Meta | null {
+  const used = referenced(m)
+  if (!used.size) return null
+  const byId = new Map(items.map((i) => [i.id, i]))
+  const byPrint = new Map<string, MediaItem[]>()
+  for (const i of items) if (!used.has(i.id)) byPrint.set(fingerprint(i), [...(byPrint.get(fingerprint(i)) ?? []), i])
+  const moved = new Map<string, string>()
+  const prints: Record<string, string> = {}
+  for (const id of used) {
+    const item = byId.get(id)
+    if (item) { prints[id] = fingerprint(item); continue }
+    const print = m.prints[id]
+    if (!print) continue
+    const matches = byPrint.get(print)
+    // Two identical candidates: leave it alone rather than guess.
+    if (matches?.length === 1) { moved.set(id, matches[0].id); prints[matches[0].id] = print; byPrint.delete(print) }
+    else prints[id] = print
+  }
+  const same = !moved.size && Object.keys(prints).length === Object.keys(m.prints).length && Object.entries(prints).every(([k, v]) => m.prints[k] === v)
+  if (same) return null
+  const to = (id: string) => moved.get(id) ?? id
+  return { ...m, prints, favourites: m.favourites.map(to), hidden: m.hidden.map(to), trash: m.trash.map((t) => ({ ...t, id: to(t.id) })), albums: m.albums.map((a) => ({ ...a, items: a.items.map(to), cover: a.cover && to(a.cover) })) }
+}
+
+/** Adds a backup to what is already there. Nothing is removed, so importing can never unhide a photo. */
+export function mergeBackup(m: Meta, text: string): Meta {
+  const data = JSON.parse(text)
+  const b = data?.meta
+  const strings = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string')
+  if (data?.app !== 'momento' || !b || !strings(b.favourites) || !strings(b.hidden) || !Array.isArray(b.albums) || !b.albums.every((a: Album) => typeof a?.id === 'string' && typeof a.name === 'string' && strings(a.items))) throw new Error('Not a MOMENTO backup')
+  const union = (x: string[], y: string[]) => [...new Set([...x, ...y])]
+  const albums = new Map(m.albums.map((a) => [a.id, a]))
+  for (const a of b.albums as Album[]) albums.set(a.id, { ...a, items: union(albums.get(a.id)?.items ?? [], a.items) })
+  return { ...m, favourites: union(m.favourites, b.favourites), hidden: union(m.hidden, b.hidden), albums: [...albums.values()], prints: { ...b.prints, ...m.prints } }
+}
+
+export function onThisDay(items: readonly MediaItem[], now = Date.now()) {
+  const n = new Date(now)
+  return items.filter((i) => { const d = new Date(i.date); return d.getMonth() === n.getMonth() && d.getDate() === n.getDate() && d.getFullYear() < n.getFullYear() })
+}
+
+export type CleanupKind = 'videos' | 'screenshots' | 'duplicates'
+export function cleanupItems(items: readonly MediaItem[], kind: CleanupKind, now = Date.now()): MediaItem[] {
+  if (kind === 'videos') return items.filter((i) => i.kind === 'video' && i.size >= 50e6).sort((a, b) => b.size - a.size)
+  if (kind === 'screenshots') return sortItems(items.filter((i) => inSmartAlbum(i, 'screenshots') && now - i.date > 30 * 86400000), 'oldest')
+  const groups = new Map<string, MediaItem[]>()
+  for (const i of items) { const key = `${i.kind}|${i.size}|${i.width}x${i.height}|${i.duration}`; groups.set(key, [...(groups.get(key) ?? []), i]) }
+  return [...groups.values()].filter((g) => g.length > 1).sort((a, b) => b[0].size - a[0].size).flat()
 }

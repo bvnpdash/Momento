@@ -7,6 +7,13 @@ Every moment, beautifully kept.
 3. Open the repository's **Actions** tab, wait for "Build Android APK", and download `momento-debug-apk`.
 4. Unzip it, copy `app-debug.apk` to the phone and install it.
 
+## Keep updates installable (do once)
+Without a fixed signing key every CI build is signed differently, so Android makes you uninstall first and you lose albums and Hidden.
+1. `keytool -genkeypair -v -keystore momento.jks -alias momento -keyalg RSA -keysize 2048 -validity 10000` (use the same password for store and key).
+2. In the repository's Settings > Secrets and variables > Actions add `KEYSTORE_BASE64` (output of `base64 -w0 momento.jks`) and `KEYSTORE_PASSWORD`.
+3. Keep `momento.jks` safe and out of git. Losing it means a new install again.
+The first APK signed this way still needs one uninstall; later ones update in place. Only pushes to `main` publish the `apk-latest` release.
+
 ## Build locally
 Node 22+, JDK 21, Android SDK 36: `npm ci && npm run android && cd android && ./gradlew assembleDebug`
 
@@ -17,7 +24,9 @@ Node 22+, JDK 21, Android SDK 36: `npm ci && npm run android && cd android && ./
 
 ## How things behave
 - Albums, favourites, Recently Deleted and Hidden are MOMENTO's own records. Files are not moved.
-- Recently Deleted is not Android's trash and has no automatic expiry. "Delete permanently" removes the file.
+- Recently Deleted uses Android's own trash on Android 11+ (30 days, then Android removes the files). On older Android it is MOMENTO's own list with no expiry. "Delete permanently" removes the file.
+- Edit saves a copy in Pictures/Momento; the original is never changed. Details can rename a file.
+- Settings > Backup exports and imports albums, favourites and Hidden. MOMENTO also re-matches files by name and size if Android gives them new ids.
 - Hidden is a lock inside MOMENTO. Files are not encrypted and other apps can see them.
 - Set as wallpaper hands the photo to Android's chooser.
 - The debug APK is for testing. A Play Store release needs your own signing key.

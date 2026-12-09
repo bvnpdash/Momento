@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { toast } from '@/components/liquid-glass/glass-toast'
 import { native } from '@/lib/bridge'
-import { addToAlbum, createAlbum, forget, restore, trash, useStore } from '@/lib/store'
+import { addToAlbum, createAlbum, forget, markTrashed, restore, trash, useStore } from '@/lib/store'
 import type { MediaItem } from '@/lib/types'
 import { Prompt, Sheet } from './common'
 import { Plus } from './icons'
@@ -13,13 +13,28 @@ export async function shareItems(items: MediaItem[]) {
   await native.share({ uris: items.map((i) => i.uri), mime: kinds.size > 1 ? '*/*' : `${items[0].kind}/*` }).catch(() => say('Could not open the share sheet'))
 }
 
-/** Undoable, so no dialog: the files stay on the device until deleted from Recently Deleted. */
-export function moveToTrash(items: MediaItem[]) {
+/** Undoable, so no dialog. On Android 11+ this uses Android's own trash; older versions keep MOMENTO's list. */
+export async function moveToTrash(items: MediaItem[]) {
+  const word = items.length === 1 ? 'Moved to Recently Deleted' : `${items.length} items moved to Recently Deleted`
+  const r = await native.trash({ uris: items.map((i) => i.uri), on: true }).catch(() => null)
+  if (r?.supported) {
+    if (!r.done) return
+    markTrashed(items.map((i) => i.id), true)
+    say(word, { description: 'Android keeps these for 30 days.', action: { label: 'Undo', onClick: () => restoreItems(items.map((i) => ({ ...i, trashed: true }))) } })
+    return
+  }
   trash(items)
-  say(items.length === 1 ? 'Moved to Recently Deleted' : `${items.length} items moved to Recently Deleted`, {
-    description: 'Still on your device and visible to other apps.',
-    action: { label: 'Undo', onClick: () => restore(items.map((i) => i.id)) },
-  })
+  say(word, { description: 'Still on your device and visible to other apps.', action: { label: 'Undo', onClick: () => restore(items.map((i) => i.id)) } })
+}
+
+export async function restoreItems(items: MediaItem[]) {
+  const system = items.filter((i) => i.trashed)
+  const own = items.filter((i) => !i.trashed)
+  if (own.length) restore(own.map((i) => i.id))
+  if (!system.length) return
+  const r = await native.trash({ uris: system.map((i) => i.uri), on: false }).catch(() => null)
+  if (r?.done) markTrashed(system.map((i) => i.id), false)
+  else say('Could not restore')
 }
 
 export async function deleteForever(items: MediaItem[]) {
