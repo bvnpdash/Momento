@@ -5,7 +5,7 @@ import type { Access, MediaItem, Meta } from './types'
 
 export const defaults: Meta = {
   favourites: [], albums: [], trash: [], hidden: [], recent: [], prints: {},
-  settings: { theme: 'system', columns: 3, gap: 2, sort: 'newest', grouping: true, favSort: 'newest', biometric: true, groupBy: 'day', reduceEffects: false },
+  settings: { theme: 'system', columns: 3, gap: 2, sort: 'newest', grouping: true, favSort: 'newest', biometric: true, groupBy: 'day', reduceEffects: false, amoled: false },
 }
 type State = { ready: boolean; access: Access; loading: boolean; error: string; items: MediaItem[]; meta: Meta; unlocked: boolean }
 let state: State = { ready: false, access: 'prompt', loading: true, error: '', items: [], meta: defaults, unlocked: false }

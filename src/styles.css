@@ -13,6 +13,7 @@
 :root { --bg: #f6f5f2; --fg: #1d1d1f; --muted: #66666b; --surface: #e9e8e4; --raised: #fff; color-scheme: light;
   --top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px)); --bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)); }
 [data-theme=dark] { --bg: #000; --fg: #f2f2f4; --muted: #9a9aa2; --surface: #141416; --raised: #1b1b1e; color-scheme: dark; }
+[data-theme=dark][data-amoled='1'] { --surface: #080809; --raised: #0e0e10; }
 html, body, #root { height: 100%; margin: 0; overflow: hidden; }
 body { background: var(--bg); color: var(--fg); font-family: var(--font-sans); -webkit-tap-highlight-color: transparent; user-select: none; }
 button { cursor: pointer; }

@@ -31,6 +31,12 @@ Node 22+, JDK 21, Android SDK 36: `npm ci && npm run android && cd android && ./
 - Set as wallpaper hands the photo to Android's chooser.
 - The debug APK is for testing. A Play Store release needs your own signing key.
 
+## 2.0 changes in this branch
+- New Privacy Policy, About and Acknowledgements screens (Settings). The policy was written from an audit of the source and must be updated if the code changes. Contact details are placeholders for the developer to fill in.
+- Third-party licence texts live in `public/THIRD_PARTY_NOTICES.txt` and `public/liquid-glass-LICENSE.txt`. Keep them with the app.
+- AMOLED pure-black surfaces option; storage summary in Settings.
+- Not done yet: encrypted Vault, new Moments tab and four-tab navigation, editor tools, viewer rework. Hidden is still not encryption.
+
 ## Not yet verified on a device
 The APK has not been built or run. Check on a phone (including Vivo OriginOS): permissions and selected-photo access,
 thumbnails and orientation, video playback and seeking, deletion, biometrics, share, wallpaper, back button,

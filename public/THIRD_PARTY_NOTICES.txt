@@ -1,0 +1,45 @@
+THIRD-PARTY NOTICES
+MOMENTO by ZLITCH
+
+MOMENTO includes or is built with the following open-source software.
+This file must be kept with the app: some of these licences require their
+copyright and permission notices to be included.
+
+Liquid Glass UI, copied unmodified into src/components/liquid-glass/
+  Source: github.com/bilalgursen/liquid-glass  (MIT)
+  Licence text follows.
+
+----------------------------------------------------------------------
+MIT License
+
+Copyright (c) 2026 Bilal Abdullah Gürşen
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+----------------------------------------------------------------------
+Other components (licence names only; their full texts are published
+with each package, and should be added here before a Play Store release
+by running a licence report, e.g. `npx license-checker --production`):
+
+  React, React DOM ........................ MIT
+  @ui-sdk/core, @ui-sdk/react ............. Apache License 2.0
+  Capacitor (core, android, app, haptics) . MIT
+  Tailwind CSS ............................ MIT
+  Geist typeface (@fontsource-variable) ... SIL Open Font License 1.1
+  AndroidX libraries ...................... Apache License 2.0

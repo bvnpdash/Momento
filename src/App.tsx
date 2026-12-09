@@ -28,6 +28,8 @@ type Viewing = { ids: string[]; start: string; from?: DOMRect; context: ViewerCo
 
 function useTheme() {
   const theme = useStore((s) => s.meta.settings.theme)
+  const amoled = useStore((s) => s.meta.settings.amoled)
+  useEffect(() => { document.documentElement.dataset.amoled = amoled ? '1' : '' }, [amoled])
   useEffect(() => {
     const media = matchMedia('(prefers-color-scheme: dark)')
     const apply = () => {
