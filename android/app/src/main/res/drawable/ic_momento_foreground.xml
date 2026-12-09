@@ -1,10 +1,39 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <path android:pathData="M32,76 L32,38 Q32,32 37.5,32 Q40.5,32 43,35 L54,50 L65,35 Q67.5,32 70.500,32 Q76,32 76,38 L76,76 L66,76 L66,50 L57,62 Q54,65.500 51,62 L42,50 L42,76 Z" android:translateY="0" android:strokeWidth="0.8" android:strokeColor="#E6FFFFFF">
+    <!-- Glass lens -->
+    <path android:pathData="M29,54 A25,25 0 1,0 79,54 A25,25 0 1,0 29,54 Z">
         <aapt:attr name="android:fillColor">
-            <gradient android:type="linear" android:startX="32" android:startY="32" android:endX="76" android:endY="76">
-                <item android:offset="0" android:color="#F5FFFFFF"/>
-                <item android:offset="0.45" android:color="#8CC9CED6"/>
-                <item android:offset="1" android:color="#D9E6E9EE"/>
+            <gradient android:type="linear" android:startX="35" android:startY="32" android:endX="75" android:endY="78">
+                <item android:offset="0" android:color="#38FFFFFF"/>
+                <item android:offset="1" android:color="#0AFFFFFF"/>
+            </gradient>
+        </aapt:attr>
+    </path>
+    <group>
+        <clip-path android:pathData="M29,54 A25,25 0 1,0 79,54 A25,25 0 1,0 29,54 Z"/>
+        <!-- Horizon -->
+        <path android:pathData="M29,62 C38,54 45,58 54,63 S72,67 79,56 L79,80 L29,80 Z" android:fillColor="#47FFFFFF"/>
+        <path android:pathData="M29,69 C40,63 48,68 58,70 S72,72 79,66 L79,80 L29,80 Z" android:fillColor="#38FFFFFF"/>
+        <!-- Sun glow -->
+        <path android:pathData="M54,44 A9,9 0 1,0 72,44 A9,9 0 1,0 54,44 Z" android:fillColor="#2EFFB070"/>
+    </group>
+    <!-- Sun -->
+    <path android:pathData="M57.500,44 A5.500,5.500 0 1,0 68.500,44 A5.500,5.500 0 1,0 57.500,44 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="58" android:startY="39" android:endX="68" android:endY="50">
+                <item android:offset="0" android:color="#FFFFE0A8"/>
+                <item android:offset="1" android:color="#FFFF8A4C"/>
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Inner aperture ring -->
+    <path android:pathData="M34.500,54 A19.500,19.500 0 1,0 73.500,54 A19.500,19.500 0 1,0 34.500,54 Z" android:strokeWidth="0.7" android:strokeColor="#40FFFFFF"/>
+    <!-- Lens rim -->
+    <path android:pathData="M29,54 A25,25 0 1,0 79,54 A25,25 0 1,0 29,54 Z" android:strokeWidth="2.400">
+        <aapt:attr name="android:strokeColor">
+            <gradient android:type="linear" android:startX="32" android:startY="30" android:endX="76" android:endY="78">
+                <item android:offset="0" android:color="#F2FFFFFF"/>
+                <item android:offset="0.55" android:color="#59FFFFFF"/>
+                <item android:offset="1" android:color="#B3FFFFFF"/>
             </gradient>
         </aapt:attr>
     </path>
