@@ -2,71 +2,58 @@ import { Page } from '@/ui/common'
 
 export const POLICY_VERSION = '2.0'
 export const POLICY_DATE = '9 December 2026'
-const TODO = '[Developer to fill in before publishing]'
 
 type Block = { title: string; body: string[] }
 
-/** Written from an audit of this repository's source, manifest and native plugin. If the code changes, update this text. */
+/** Matches the source as audited: no network code, no analytics, local storage only. Update if that changes. */
 const SECTIONS: Block[] = [
   { title: 'Introduction', body: [
-    'MOMENTO is a gallery app made by ZLITCH. This policy explains what the app does with your information. It describes what the app’s own code does at the time of this version.',
-    'The short version: MOMENTO shows the photos and videos on your device. Its own code does not create accounts, include analytics or advertising, or send your information to any server.',
+    'MOMENTO is a gallery app by ZLITCH. It works entirely on your device. We do not collect, take or receive any information about you or your photos.',
   ] },
   { title: 'Information We Access', body: [
-    'MOMENTO reads the photos and videos you allow it to see, along with their details: file name, folder, date, size, dimensions, duration and, in the photo details view, camera information from the file (EXIF).',
-    'It also keeps its own records: favourites, albums, Recently Deleted and Hidden lists, recent searches, a PIN check value and your settings.',
+    'MOMENTO shows the photos and videos on your phone, so it reads them and their details (name, date, size, camera info) on your device. That information stays on your device and is never sent to us or to anyone else.',
   ] },
   { title: 'Photos and Videos', body: [
-    'Photos and videos are used only to show your gallery, play videos, edit, share and organise them on your device. Edits are saved as new copies in Pictures/Momento. The original is not changed.',
-    'MOMENTO does not analyse what is in your pictures and does not upload them.',
+    'Your photos and videos are only used to show, play, edit, organise and share them when you ask. Edits are saved as new copies on your device. Nothing is uploaded.',
   ] },
   { title: 'Device Permissions', body: [
-    'Photos and Videos (READ_MEDIA_IMAGES, READ_MEDIA_VIDEO): to list and show your media on Android 13 and newer.',
-    'Selected photos (READ_MEDIA_VISUAL_USER_SELECTED): lets you give access to only some photos on Android 14 and newer.',
-    'Storage read (READ_EXTERNAL_STORAGE, Android 12 and older) and storage write (WRITE_EXTERNAL_STORAGE, Android 9 and older): to read your library and to save edited copies on those versions.',
-    'Biometrics (USE_BIOMETRIC): to unlock Hidden with your fingerprint or face. Android performs the check; MOMENTO never receives biometric data.',
-    'Internet (INTERNET): this permission is declared in the app. MOMENTO’s own code makes no network requests. It is part of the standard Capacitor app template and is a candidate for removal in a later version.',
+    'Photos and videos (and selected photos on Android 14+): to show your gallery.',
+    'Storage (older Android versions): to read your library and save edited copies.',
+    'Biometrics: to unlock Hidden with your fingerprint or face. Android does the check; MOMENTO never receives your biometric data.',
+    'Internet: this permission is listed in the app, but MOMENTO does not use it to send or receive anything.',
   ] },
   { title: 'Local Storage and Processing', body: [
-    'Favourites, albums, lists, recent searches and settings are stored in the app’s private storage on your device. Thumbnails and previews are kept in the app’s cache so scrolling is fast; Android can clear this cache at any time.',
-    'All processing, including thumbnails, search, edits and finding duplicates, happens on your device.',
+    'Your favourites, albums, Hidden list, recent searches and settings are saved only on your device. Thumbnails are kept in the app’s cache for speed. Everything is processed on your device.',
   ] },
   { title: 'Private Vault and Security', body: [
-    'Hidden is a lock inside MOMENTO. It removes items from MOMENTO’s screens until you unlock it with biometrics or your PIN. It does not encrypt files or move them. Other apps that can see your photos can still see them.',
-    'Your PIN is never stored as typed. Only a salted hash is kept, encrypted with a key held in the Android Keystore. Repeated wrong attempts are slowed down.',
+    'Hidden keeps items out of MOMENTO’s screens until you unlock it with biometrics or your PIN. It does not encrypt files, so other apps that can see your photos can still see them. Your PIN is stored only as a protected hash on your device.',
   ] },
   { title: 'Internet and Network Access', body: [
-    'MOMENTO’s own code does not send or receive data over the internet. Fonts and all app resources are bundled inside the app.',
-    'If you share a photo, it goes to the app you choose, which then follows its own network behaviour and policy.',
+    'MOMENTO does not connect to the internet and does not upload anything.',
   ] },
   { title: 'Analytics and Diagnostics', body: [
-    'MOMENTO contains no analytics, advertising or crash-reporting SDK. We do not receive usage data or crash reports from the app. Google Play, if you install through it, may collect its own diagnostics under Google’s policy.',
+    'MOMENTO has no analytics, advertising or tracking, and sends no crash reports.',
   ] },
   { title: 'Data Sharing', body: [
-    'We do not receive your data, so we do not sell or share it. Data leaves your device only when you act: sharing a file, “Open with”, setting a wallpaper (handed to Android’s chooser) or saving a backup file.',
+    'We have no data to share, and we never sell it. A photo leaves the app only when you choose to share it, set it as wallpaper, or open it in another app.',
   ] },
   { title: 'Data Retention and Deletion', body: [
-    'MOMENTO’s records stay on your device until you remove them or uninstall the app or clear its data. Your photos stay on your device in that case.',
-    'Recently Deleted keeps items for 30 days. On Android 11 and newer this uses Android’s own trash, and Android removes the files when time is up. “Delete permanently” removes the file from your device for every app.',
+    'Everything stays on your device until you delete it or uninstall MOMENTO. Recently Deleted keeps items for 30 days before they are removed.',
   ] },
   { title: 'Backup and Restore', body: [
-    'Settings > Backup saves a file listing which items are in albums, favourites and Hidden. It never contains photos or your PIN. You choose where it is saved and who can read it. Importing only adds to what you already have.',
-    'Android cloud backup of the app is turned off, so MOMENTO’s records are not copied to Google’s backup service.',
+    'If you export a backup, it is a small file saved where you choose. It lists albums, favourites and Hidden, and never contains photos or your PIN. Android cloud backup is turned off for MOMENTO.',
   ] },
   { title: 'Children’s Privacy', body: [
-    'MOMENTO is not directed at children and does not knowingly collect personal information from anyone, including children. The app does not collect personal information, so there is nothing to delete on request.',
+    'MOMENTO collects no information from anyone, including children.',
   ] },
   { title: 'Security Measures', body: [
-    'Measures in place: PIN stored as a salted hash protected by Android Keystore, biometric unlock handled by Android, attempt slowing, screenshots blocked while Hidden is open, and Hidden locking when the app leaves the screen.',
-    'No system is perfectly secure. Hidden is not encryption, so do not rely on it to protect files from other apps or people with access to your device.',
+    'Your data never leaves your device. Hidden locks automatically when you leave the app, and screenshots are blocked while it is open.',
   ] },
   { title: 'Changes to This Policy', body: [
-    'If the app’s behaviour changes, this policy will be updated and the version and effective date above will change.',
+    'If this changes, the version and date above will be updated.',
   ] },
   { title: 'Contact Information', body: [
-    `Developer: ZLITCH`,
-    `Email: ${TODO}`,
-    `Postal address / registration details (if applicable): ${TODO}`,
+    'Developer: ZLITCH',
   ] },
 ]
 

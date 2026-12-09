@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useSyncExternalStore } from 'react'
 import { GlassTabs, GlassButton } from '@/components/liquid-glass'
 import { RangeSlider } from '@/components/liquid-glass/controls/RangeSlider'
 import { Switch } from '@/components/liquid-glass/controls/Switch'
@@ -13,60 +13,92 @@ import { formatSize } from '@/lib/logic'
 import { say } from '@/ui/actions'
 
 const set = (patch: Partial<Settings>) => update((m) => ({ settings: { ...m.settings, ...patch } }))
-const Section = ({ title, children }: { title: string; children: React.ReactNode }) => (
-  <section className="mt-6"><h2 className="mb-2 text-xs font-semibold tracking-[0.14em] text-muted uppercase">{title}</h2><div className="space-y-4 rounded-2xl bg-surface p-4">{children}</div></section>
+
+/** A quiet warm grey instead of the kit's blue; mid-toned so the white glass knob stays visible on both themes. */
+const ACCENT = { dark: '#8f8b83', light: '#6d6a63' }
+const useAccent = () => {
+  const theme = useSyncExternalStore(
+    (cb) => { const o = new MutationObserver(cb); o.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] }); return () => o.disconnect() },
+    () => document.documentElement.dataset.theme,
+  )
+  return theme === 'dark' ? ACCENT.dark : ACCENT.light
+}
+
+const Group = ({ title, children }: { title: string; children: React.ReactNode }) => (
+  <section className="mt-9">
+    <h2 className="px-1 pb-1 text-[11px] font-medium tracking-[0.2em] text-muted uppercase">{title}</h2>
+    <div className="divide-y divide-[color-mix(in_srgb,var(--fg)_9%,transparent)] border-y border-[color-mix(in_srgb,var(--fg)_9%,transparent)]">{children}</div>
+  </section>
+)
+const Row = ({ label, hint, children }: { label: string; hint?: string; children?: React.ReactNode }) => (
+  <div className="flex min-h-14 items-center justify-between gap-4 px-1 py-2">
+    <div className="min-w-0"><div className="text-[15px]">{label}</div>{hint && <div className="mt-0.5 text-xs text-muted">{hint}</div>}</div>
+    {children}
+  </div>
+)
+const Chevron = () => <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" className="text-muted" aria-hidden><path d="M9 5l7 7-7 7" /></svg>
+const NavRow = ({ label, hint, onClick }: { label: string; hint?: string; onClick: () => void }) => (
+  <button className="row justify-between gap-4 px-1 py-2 text-[15px]" onClick={onClick}><span className="min-w-0"><span className="block">{label}</span>{hint && <span className="mt-0.5 block text-xs text-muted">{hint}</span>}</span><Chevron /></button>
 )
 
 export function SettingsScreen({ onBack, onChangePin }: { onBack: () => void; onChangePin: () => void }) {
   const s = useStore((x) => x.meta.settings)
   const access = useStore((x) => x.access)
-  const [sheet, setSheet] = useState<'' | 'about' | 'privacy'>('')
   const items = useStore((x) => x.items)
+  const [sheet, setSheet] = useState<'' | 'about' | 'privacy'>('')
+  const accent = useAccent()
+  const toggle = (label: string, checked: boolean, onChange: (v: boolean) => void, hint?: string) => (
+    <label className="block cursor-pointer"><Row label={label} hint={hint}><Switch label="" checked={checked} onChange={onChange} color={accent} /></Row></label>
+  )
   return (
     <Page title="Settings" onBack={onBack}>
-      <div className="scroller h-full overflow-y-auto px-4 pb-[calc(var(--bottom)+32px)]">
-        <Section title="Appearance">
-          <GlassTabs aria-label="Theme" className="w-full justify-between" value={s.theme} onValueChange={(theme) => set({ theme })} options={[{ value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }, { value: 'system', label: 'System' }]} />
-          <Switch label="Pure black surfaces (AMOLED, dark theme)" checked={s.amoled} onChange={(amoled) => set({ amoled })} />
-        </Section>
-        <Section title="Gallery">
-          <div className="slider"><RangeSlider label="Grid columns" min={2} max={6} value={s.columns} onChange={(columns) => set({ columns })} /></div>
-          <div className="slider"><RangeSlider label="Thumbnail spacing" min={0} max={8} value={s.gap} onChange={(gap) => set({ gap })} /></div>
-          <GlassSelect label="Sort order" className="w-full" value={s.sort} onValueChange={(v: string | null) => { if (v) set({ sort: v as Settings["sort"] }) }} options={[{ value: 'newest', label: 'Newest first' }, { value: 'oldest', label: 'Oldest first' }]} />
-          <Switch label="Group by date" checked={s.grouping} onChange={(grouping) => set({ grouping })} />
-          {s.grouping && <GlassTabs aria-label="Group by" className="w-full justify-between" value={s.groupBy} onValueChange={(groupBy) => set({ groupBy })} options={[{ value: 'day', label: 'By day' }, { value: 'month', label: 'By month' }]} />}
-          <Switch label="Reduce glass effects (smoother scrolling)" checked={s.reduceEffects} onChange={(reduceEffects) => set({ reduceEffects })} />
-          {isDevice && access !== 'full' && <GlassButton onClick={async () => { await native.requestAccess(); refresh() }}>Change photo access</GlassButton>}
-        </Section>
-        <Section title="Privacy">
-          <Switch label="Unlock Hidden with biometrics" checked={s.biometric} onChange={(biometric) => set({ biometric })} />
-          <button className="row" onClick={async () => { const status = await native.pinStatus().catch(() => null); if (status) onChangePin(); else say('Available in the Android app') }}>Set or change PIN</button>
-          <p className="text-xs text-muted">Hidden removes items from MOMENTO’s screens only. Files are not encrypted or moved, and other apps can still see them.</p>
-        </Section>
-        <Section title="Backup">
-          <button className="row" onClick={async () => {
+      <div className="scroller h-full overflow-y-auto px-5 pb-[calc(var(--bottom)+40px)]">
+        <Group title="Appearance">
+          <div className="px-1 py-3"><GlassTabs aria-label="Theme" className="w-full justify-between" value={s.theme} onValueChange={(theme) => set({ theme })} options={[{ value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }, { value: 'system', label: 'System' }]} /></div>
+          {toggle('Pure black', s.amoled, (amoled) => set({ amoled }), 'AMOLED surfaces in dark theme')}
+        </Group>
+
+        <Group title="Gallery">
+          <div className="slider px-1 py-3"><RangeSlider label="Grid columns" min={2} max={6} value={s.columns} onChange={(columns) => set({ columns })} color={accent} /></div>
+          <div className="slider px-1 py-3"><RangeSlider label="Thumbnail spacing" min={0} max={8} value={s.gap} onChange={(gap) => set({ gap })} color={accent} /></div>
+          <div className="px-1 py-3"><GlassSelect label="Sort order" className="w-full" value={s.sort} onValueChange={(v: string | null) => { if (v) set({ sort: v as Settings['sort'] }) }} options={[{ value: 'newest', label: 'Newest first' }, { value: 'oldest', label: 'Oldest first' }]} /></div>
+          {toggle('Group by date', s.grouping, (grouping) => set({ grouping }))}
+          {s.grouping && <div className="px-1 py-3"><GlassTabs aria-label="Group by" className="w-full justify-between" value={s.groupBy} onValueChange={(groupBy) => set({ groupBy })} options={[{ value: 'day', label: 'By day' }, { value: 'month', label: 'By month' }]} /></div>}
+          {toggle('Reduce glass effects', s.reduceEffects, (reduceEffects) => set({ reduceEffects }), 'Smoother scrolling on slower phones')}
+          {isDevice && access !== 'full' && <div className="py-3"><GlassButton onClick={async () => { await native.requestAccess(); refresh() }}>Change photo access</GlassButton></div>}
+        </Group>
+
+        <Group title="Privacy">
+          {toggle('Unlock Hidden with biometrics', s.biometric, (biometric) => set({ biometric }))}
+          <NavRow label="Set or change PIN" onClick={async () => { const status = await native.pinStatus().catch(() => null); if (status) onChangePin(); else say('Available in the Android app') }} />
+          <p className="px-1 py-3 text-xs leading-relaxed text-muted">Hidden removes items from MOMENTO’s screens only. Files are not encrypted or moved, and other apps can still see them.</p>
+        </Group>
+
+        <Group title="Backup">
+          <NavRow label="Export" hint="Albums, favourites and Hidden. No photos, no PIN." onClick={async () => {
             const { favourites, hidden, albums, prints } = getState().meta
             const text = JSON.stringify({ app: 'momento', version: 1, meta: { favourites, hidden, albums, prints } })
             const r = await native.exportBackup({ text, name: `momento-backup-${new Date().toLocaleDateString('en-CA')}.json` }).catch(() => null)
             say(r?.done ? 'Backup saved' : r ? 'Backup cancelled' : 'Available in the Android app')
-          }}>Export albums, favourites and Hidden</button>
-          <button className="row" onClick={async () => {
+          }} />
+          <NavRow label="Import" hint="Adds to what you already have." onClick={async () => {
             const r = await native.importBackup().catch(() => null)
             if (!r) return say('Available in the Android app')
             if (!r.text) return
             try { importBackup(r.text); say('Backup added') } catch { say('That file is not a MOMENTO backup') }
-          }}>Import a backup</button>
-          <p className="text-xs text-muted">The backup lists which files are in albums, favourites and Hidden. It never contains photos or your PIN. Importing only adds to what you have.</p>
-        </Section>
-        <Section title="Storage">
-          <p className="text-sm">{items.length.toLocaleString()} items on this device · {formatSize(items.reduce((n, i) => n + i.size, 0))}</p>
-          <p className="text-xs text-muted">Thumbnails and previews are kept in MOMENTO’s cache so scrolling is fast. Android can clear it at any time, and clearing it from Android settings is safe.</p>
-        </Section>
-        <Section title="About">
-          <div className="text-center"><div className="wordmark text-lg">MOMENTO</div><div className="text-xs text-muted">Every moment, beautifully kept.</div><div className="mt-1 text-xs text-muted">Version {VERSION}</div></div>
-          <button className="row" onClick={() => setSheet('about')}>About MOMENTO</button>
-          <button className="row" onClick={() => setSheet('privacy')}>Privacy Policy</button>
-        </Section>
+          }} />
+        </Group>
+
+        <Group title="Storage">
+          <Row label="Library" hint="Thumbnails are cached on this device and safe to clear."><span className="shrink-0 text-sm whitespace-nowrap text-muted tabular-nums">{items.length.toLocaleString()} · {formatSize(items.reduce((n, i) => n + i.size, 0))}</span></Row>
+        </Group>
+
+        <Group title="About">
+          <NavRow label="About MOMENTO" onClick={() => setSheet('about')} />
+          <NavRow label="Privacy Policy" onClick={() => setSheet('privacy')} />
+          <Row label="Version"><span className="text-sm text-muted">{VERSION}</span></Row>
+        </Group>
+        <p className="mt-10 text-center text-[11px] tracking-[0.2em] text-muted">MOMENTO · BY ZLITCH</p>
       </div>
       {sheet === 'about' && <AboutScreen onBack={() => setSheet('')} onPrivacy={() => setSheet('privacy')} />}
       {sheet === 'privacy' && <PrivacyScreen onBack={() => setSheet('')} />}
