@@ -758,7 +758,7 @@ public class MomentoPlugin extends Plugin {
                 ExifInterface exif = new ExifInterface(in);
                 String make = exif.getAttribute(ExifInterface.TAG_MAKE), model = exif.getAttribute(ExifInterface.TAG_MODEL);
                 if (model != null) result.put("camera", make == null || model.startsWith(make) ? model : make + " " + model);
-                if (Build.VERSION.SDK_INT >= 30) result.put("lens", exif.getAttribute(ExifInterface.TAG_LENS_MODEL));
+                result.put("lens", exif.getAttribute("LensModel"));
                 String aperture = exif.getAttribute(ExifInterface.TAG_F_NUMBER);
                 if (aperture != null) result.put("aperture", "f/" + aperture);
                 double seconds = exif.getAttributeDouble(ExifInterface.TAG_EXPOSURE_TIME, 0);
