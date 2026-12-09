@@ -21,6 +21,7 @@ import { AlbumsScreen, SMART, useAlbumItems, type AlbumRef } from '@/screens/Alb
 import { SearchScreen } from '@/screens/Search'
 import { SettingsScreen } from '@/screens/Settings'
 import { Lock, type LockMode } from '@/screens/Lock'
+import { autoCheck } from '@/lib/update'
 
 type Tab = 'photos' | 'albums' | 'favourites' | 'search'
 type Overlay = { type: 'album'; ref: AlbumRef } | { type: 'settings' } | { type: 'trash' } | { type: 'hidden' } | { type: 'cleanup' } | null
@@ -70,6 +71,7 @@ export function App() {
   const meta = useStore((s) => s.meta)
   const items = useStore((s) => s.items)
   const library = useLibrary()
+  const autoUpdate = useStore((s) => s.meta.settings.autoUpdate)
   const [tab, setTab] = useState<Tab>('photos')
   const [overlay, setOverlay] = useState<Overlay>(null)
   const [viewing, setViewing] = useState<Viewing>(null)
@@ -78,6 +80,14 @@ export function App() {
   const [picking, setPicking] = useState(false)
   const [adding, setAdding] = useState(false)
   const [renaming, setRenaming] = useState(false)
+  useEffect(() => {
+    if (!ready || !isDevice) return
+    autoCheck(autoUpdate).then((info) => {
+      if (info) say(`MOMENTO ${info.versionName} is available`, { description: info.notes || 'A new version is ready to install.', action: { label: 'Update', onClick: () => setOverlay({ type: 'settings' }) } })
+    })
+    // once per app open, after settings have loaded
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready])
   const [cleanKind, setCleanKind] = useState<CleanupKind>('videos')
   const [removing, setRemoving] = useState(false)
   const [erasing, setErasing] = useState<MediaItem[] | null>(null)

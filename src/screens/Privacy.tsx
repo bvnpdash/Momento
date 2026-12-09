@@ -1,11 +1,11 @@
 import { Page } from '@/ui/common'
 
-export const POLICY_VERSION = '2.1'
+export const POLICY_VERSION = '2.2'
 export const POLICY_DATE = '9 December 2026'
 
 type Block = { title: string; body: string[] }
 
-/** Matches the source as audited: one optional network request (update check), no analytics, local storage only. Update if that changes. */
+/** Matches the source as audited: one small update-check request, no analytics, local storage only. Update if that changes. */
 const SECTIONS: Block[] = [
   { title: 'Introduction', body: [
     'MOMENTO is a gallery app by ZLITCH. It works entirely on your device. We do not collect, take or receive any information about you or your photos.',
@@ -20,7 +20,7 @@ const SECTIONS: Block[] = [
     'Photos and videos (and selected photos on Android 14+): to show your gallery.',
     'Storage (older Android versions): to read your library and save edited copies.',
     'Biometrics: to unlock Hidden with your fingerprint or face. Android does the check; MOMENTO never receives your biometric data.',
-    'Internet: only to check for and download app updates when you tap “Check for updates”.',
+    'Internet: only to check for and download app updates.',
     'Install unknown apps: asked by Android only if you choose to install an update from inside the app.',
   ] },
   { title: 'Local Storage and Processing', body: [
@@ -30,7 +30,7 @@ const SECTIONS: Block[] = [
     'Hidden keeps items out of MOMENTO’s screens until you unlock it with biometrics or your PIN. It does not encrypt files, so other apps that can see your photos can still see them. Your PIN is stored only as a protected hash on your device.',
   ] },
   { title: 'Internet and Network Access', body: [
-    'MOMENTO connects to the internet only when you tap “Check for updates” in Settings. It then asks GitHub (where updates are published) for a small file describing the latest version and, if you choose, downloads the new app. GitHub can see your IP address and basic device request details, as any website does. Nothing from your library or your settings is sent, and nothing is uploaded.',
+    'MOMENTO connects to the internet only to look for app updates: when you tap “Check for updates”, and once a day when you open the app unless you turn off “Check automatically” in Settings. It asks GitHub (where updates are published) for for a small file describing the latest version, and downloads the new app only if you choose. GitHub can see your IP address and basic device request details, as any website does. Nothing from your library or your settings is sent, and nothing is uploaded.',
   ] },
   { title: 'Analytics and Diagnostics', body: [
     'MOMENTO has no analytics, advertising or tracking, and sends no crash reports.',

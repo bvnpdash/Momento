@@ -4,6 +4,7 @@ import { RangeSlider } from '@/components/liquid-glass/controls/RangeSlider'
 import { Switch } from '@/components/liquid-glass/controls/Switch'
 import { GlassSelect } from '@/components/liquid-glass/glass-select'
 import { native, isDevice, type UpdateInfo } from '@/lib/bridge'
+import { checkNow, getInstalled, installNow, useUpdate, type Installed } from '@/lib/update'
 import { getState, importBackup, refresh, update, useStore } from '@/lib/store'
 import type { Settings } from '@/lib/types'
 import { Page } from '@/ui/common'
@@ -41,62 +42,34 @@ const NavRow = ({ label, hint, onClick }: { label: string; hint?: string; onClic
   <button className="row justify-between gap-4 px-1 py-2 text-[15px]" onClick={onClick}><span className="min-w-0"><span className="block">{label}</span>{hint && <span className="mt-0.5 block text-xs text-muted">{hint}</span>}</span><Chevron /></button>
 )
 
-type UpdateState =
-  | { kind: 'idle' }
-  | { kind: 'checking' }
-  | { kind: 'current' }
-  | { kind: 'available'; info: UpdateInfo }
-  | { kind: 'downloading'; info: UpdateInfo; percent: number }
-  | { kind: 'error' }
-
-/** Checks the latest GitHub release and installs it over the running app. Only runs when the person taps. */
+/** Checks the latest GitHub release and installs it over the running app. */
 function UpdateRow() {
-  const [installed, setInstalled] = useState<{ versionName: string; versionCode: number } | null>(null)
-  const [state, setState] = useState<UpdateState>({ kind: 'idle' })
-  useEffect(() => { Promise.resolve().then(() => native.appVersion()).then(setInstalled).catch(() => {}) }, [])
-  useEffect(() => {
-    const handle = Promise.resolve().then(() => native.addListener('updateProgress', (e) => setState((cur) => (cur.kind === 'downloading' ? { ...cur, percent: e.percent } : cur))))
-    return () => { handle.then((h) => h.remove()).catch(() => {}) }
-  }, [])
-
-  const check = async () => {
-    setState({ kind: 'checking' })
-    try {
-      const [info, here] = await Promise.all([native.checkUpdate(), installed ? Promise.resolve(installed) : native.appVersion()])
-      setInstalled(here)
-      setState(info.versionCode > here.versionCode ? { kind: 'available', info } : { kind: 'current' })
-    } catch { setState({ kind: 'error' }) }
-  }
+  const state = useUpdate()
+  const [installed, setInstalled] = useState<Installed | null>(null)
+  useEffect(() => { getInstalled().then(setInstalled) }, [])
   const install = async (info: UpdateInfo) => {
-    setState({ kind: 'downloading', info, percent: 0 })
-    try {
-      const r = await native.installUpdate({ sha256: info.sha256 })
-      if (r.needsPermission) { setState({ kind: 'available', info }); say('Allow MOMENTO to install updates, then come back and tap Install') }
-      else setState({ kind: 'available', info })
-    } catch { setState({ kind: 'error' }) }
+    if ((await installNow(info)) === 'needsPermission') say('Allow MOMENTO to install updates, then come back and tap Install')
   }
-
   const version = installed ? `Installed ${installed.versionName} (build ${installed.versionCode})` : undefined
-  return (
-    <>
-      {state.kind === 'available' || state.kind === 'downloading' ? (
-        <div className="px-1 py-3">
-          <div className="text-[15px]">Version {state.info.versionName} is available</div>
-          {state.info.notes && <p className="mt-1 text-xs leading-relaxed whitespace-pre-line text-muted">{state.info.notes}</p>}
-          <div className="mt-3">
-            <GlassButton disabled={state.kind === 'downloading'} onClick={() => install(state.info)}>
-              {state.kind === 'downloading' ? (state.percent >= 0 ? `Downloading ${state.percent}%` : 'Downloading…') : 'Download and install'}
-            </GlassButton>
-          </div>
+  if (state.kind === 'available' || state.kind === 'downloading') {
+    return (
+      <div className="px-1 py-3">
+        <div className="text-[15px]">Version {state.info.versionName} is available</div>
+        {state.info.notes && <p className="mt-1 text-xs leading-relaxed whitespace-pre-line text-muted">{state.info.notes}</p>}
+        <div className="mt-3">
+          <GlassButton disabled={state.kind === 'downloading'} onClick={() => install(state.info)}>
+            {state.kind === 'downloading' ? (state.percent >= 0 ? `Downloading ${state.percent}%` : 'Downloading…') : 'Download and install'}
+          </GlassButton>
         </div>
-      ) : (
-        <NavRow
-          label="Check for updates"
-          hint={state.kind === 'checking' ? 'Checking…' : state.kind === 'current' ? 'You have the latest version' : state.kind === 'error' ? 'Could not check. Try again later.' : version}
-          onClick={check}
-        />
-      )}
-    </>
+      </div>
+    )
+  }
+  return (
+    <NavRow
+      label="Check for updates"
+      hint={state.kind === 'checking' ? 'Checking…' : state.kind === 'current' ? 'You have the latest version' : state.kind === 'error' ? 'Could not check. Try again later.' : version}
+      onClick={() => { checkNow() }}
+    />
   )
 }
 
@@ -152,7 +125,7 @@ export function SettingsScreen({ onBack, onChangePin }: { onBack: () => void; on
           <Row label="Library" hint="Thumbnails are cached on this device and safe to clear."><span className="shrink-0 text-sm whitespace-nowrap text-muted tabular-nums">{items.length.toLocaleString()} · {formatSize(items.reduce((n, i) => n + i.size, 0))}</span></Row>
         </Group>
 
-        {isDevice && <Group title="Updates"><UpdateRow /></Group>}
+        {isDevice && <Group title="Updates"><UpdateRow />{toggle('Check automatically', s.autoUpdate, (autoUpdate) => set({ autoUpdate }), 'Once a day when you open MOMENTO')}</Group>}
 
         <Group title="About">
           <NavRow label="About MOMENTO" onClick={() => setSheet('about')} />

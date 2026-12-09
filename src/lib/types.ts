@@ -31,6 +31,7 @@ export type Settings = {
   groupBy: 'day' | 'month'
   reduceEffects: boolean
   amoled: boolean
+  autoUpdate: boolean
 }
 export type Meta = { favourites: string[]; albums: Album[]; trash: Trashed[]; hidden: string[]; recent: string[]; prints: Record<string, string>; settings: Settings }
 export type Exif = { camera?: string; lens?: string; aperture?: string; exposure?: string; iso?: string; focal?: string }
