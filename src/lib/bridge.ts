@@ -1,6 +1,10 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core'
 import type { Access, MediaItem } from './types'
 
+/** What the vault remembers about an encrypted item (decrypted on demand by the native side). */
+export type VaultEntry = { id: string; kind: 'image' | 'video'; name: string; mime: string; date: number; width: number; height: number; size: number; duration: number; added: number }
+export type VaultInput = Pick<MediaItem, 'id' | 'uri' | 'kind' | 'name' | 'mime' | 'date' | 'width' | 'height' | 'duration'>
+
 /** The native side: android/app/src/main/java/com/zlitch/momento/MomentoPlugin.java */
 export interface Native {
   access(): Promise<{ access: Access }>
@@ -19,6 +23,14 @@ export interface Native {
   checkPin(o: { pin: string }): Promise<{ ok: boolean; waitSeconds: number }>
   biometricAuth(): Promise<{ ok: boolean }>
   setSecure(o: { secure: boolean }): Promise<void>
+  vaultList(): Promise<{ items: VaultEntry[] }>
+  vaultAdd(o: { items: VaultInput[] }): Promise<{ added: { vaultId: string; uri: string }[]; failed: number }>
+  vaultThumb(o: { id: string }): Promise<{ data: string }>
+  vaultOpen(o: { id: string }): Promise<{ path: string }>
+  vaultPreview(o: { id: string; size: number }): Promise<{ path: string }>
+  vaultRestore(o: { ids: string[] }): Promise<{ restored: string[]; failed: number }>
+  vaultDelete(o: { ids: string[] }): Promise<void>
+  vaultWipe(): Promise<void>
   addListener(event: 'mediaChanged', fn: () => void): Promise<PluginListenerHandle>
 }
 

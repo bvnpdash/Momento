@@ -36,9 +36,9 @@ export function SettingsScreen({ onBack, onChangePin }: { onBack: () => void; on
           {isDevice && access !== 'full' && <GlassButton onClick={async () => { await native.requestAccess(); refresh() }}>Change photo access</GlassButton>}
         </Section>
         <Section title="Privacy">
-          <Switch label="Unlock Hidden with biometrics" checked={s.biometric} onChange={(biometric) => set({ biometric })} />
+          <Switch label="Unlock vault and Hidden with biometrics" checked={s.biometric} onChange={(biometric) => set({ biometric })} />
           <button className="row" onClick={async () => { const status = await native.pinStatus().catch(() => null); if (status) onChangePin(); else say('Available in the Android app') }}>Set or change PIN</button>
-          <p className="text-xs text-muted">Hidden removes items from MOMENTO’s screens only. Files are not encrypted or moved, and other apps can still see them.</p>
+          <p className="text-xs text-muted">The private vault encrypts files with a key held in Android Keystore and removes them from your gallery. Hidden only removes items from MOMENTO’s screens: those files are not encrypted, and other apps can still see them.</p>
         </Section>
         <Section title="About">
           <div className="text-center"><div className="wordmark text-lg">MOMENTO</div><div className="text-xs text-muted">Every moment, beautifully kept.</div><div className="mt-2 text-[11px] tracking-[0.2em]">BY ZLITCH</div><div className="mt-1 text-xs text-muted">Version {VERSION}</div></div>
@@ -57,7 +57,7 @@ export function SettingsScreen({ onBack, onChangePin }: { onBack: () => void; on
         <Sheet title="Privacy policy" onClose={() => setSheet('')}>
           <div className="space-y-3 text-sm">
             <p>MOMENTO reads the photos and videos you allow it to, to show them on this device. It has no accounts, analytics or advertising, and it sends nothing anywhere.</p>
-            <p>Favourites, albums, Recently Deleted, Hidden, recent searches and preferences are stored on this device. Uninstalling the app or clearing its data removes them; your photos remain.</p>
+            <p>Favourites, albums, Recently Deleted, Hidden, recent searches and preferences are stored on this device. Uninstalling the app or clearing its data removes them; your photos remain. Files in the private vault are stored encrypted inside the app, so uninstalling or clearing data erases them permanently.</p>
             <p>Your PIN is stored only as a salted hash, encrypted with a key held in Android Keystore. Biometric checks are done by Android; MOMENTO never sees biometric data.</p>
             <p>Sharing sends files to the app you choose, under that app’s policy.</p>
           </div>

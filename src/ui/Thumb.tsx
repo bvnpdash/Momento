@@ -4,6 +4,8 @@ import type { MediaItem } from '@/lib/types'
 
 const cache = new Map<string, string>()
 let serial = 0
+/** Drops every decrypted vault thumbnail from memory. */
+export function forgetVaultThumbs() { for (const k of [...cache.keys()]) if (k.startsWith('vault:')) cache.delete(k) }
 
 export function useThumb(item: MediaItem | undefined, size = 384) {
   const key = item ? `${item.id}:${item.date}:${item.size}:${size}` : ''
@@ -13,7 +15,10 @@ export function useThumb(item: MediaItem | undefined, size = 384) {
     if (!item || cache.has(key)) return
     const requestId = `t${++serial}`
     let done = false, live = true
-    native.thumbnail({ requestId, id: item.id, uri: item.uri, kind: item.kind, size })
+    const vault = item.uri.startsWith('vault:')
+    // Vault thumbnails come back decrypted in memory as data URLs, never as files.
+    const request = vault ? native.vaultThumb({ id: item.uri.slice(6) }).then(({ data }) => ({ path: data })) : native.thumbnail({ requestId, id: item.id, uri: item.uri, kind: item.kind, size })
+    request
       .then(({ path }) => {
         cache.set(key, fileUrl(path))
         if (cache.size > 2000) cache.delete(cache.keys().next().value!)
@@ -21,7 +26,7 @@ export function useThumb(item: MediaItem | undefined, size = 384) {
       })
       .catch(() => { if (live) setFailed(key) })
       .finally(() => { done = true })
-    return () => { live = false; if (!done) native.cancel({ requestId }) }
+    return () => { live = false; if (!done && !item.uri.startsWith('vault:')) native.cancel({ requestId }) }
   }, [key])
   return { src: cache.get(key), failed: failed === key, drop: () => { cache.delete(key); setFailed(key) } }
 }

@@ -5,20 +5,22 @@ import { RangeSlider } from '@/components/liquid-glass/controls/RangeSlider'
 import { fileUrl, native } from '@/lib/bridge'
 import { useBack } from '@/lib/back'
 import { formatDuration, formatSize } from '@/lib/logic'
-import { editAlbum, removeFromAlbum, setFavourite, setHidden, useStore } from '@/lib/store'
+import { editAlbum, isVault, removeFromAlbum, setFavourite, setHidden, useStore, vaultKey } from '@/lib/store'
 import { tap } from '@/lib/haptics'
 import type { MediaItem } from '@/lib/types'
-import { AlbumPicker, deleteForever, moveToTrash, say, shareItems } from './actions'
+import { AlbumPicker, deleteForever, eraseFromVault, moveToTrash, restoreFromVault, say, shareItems } from './actions'
 import { Confirm, IconButton, Sheet } from './common'
 import { Back, Heart, Mute, Pause, Play, Share, Volume, More } from './icons'
 import { useThumb } from './Thumb'
 
-export type ViewerContext = { album?: string; hidden?: boolean; trash?: boolean }
-type Props = { list: MediaItem[]; start: string; from?: DOMRect; context: ViewerContext; onClose: () => void; onHide: (items: MediaItem[]) => void }
+export type ViewerContext = { album?: string; hidden?: boolean; trash?: boolean; vault?: boolean }
+type Props = { list: MediaItem[]; start: string; from?: DOMRect; context: ViewerContext; onClose: () => void; onPrivate: (items: MediaItem[]) => void }
+
+const preview = (item: MediaItem, size: number) => (isVault(item) ? native.vaultPreview({ id: vaultKey(item), size }) : native.preview({ uri: item.uri, size }))
 
 const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
-export function Viewer({ list, start, from, context, onClose, onHide }: Props) {
+export function Viewer({ list, start, from, context, onClose, onPrivate }: Props) {
   const [id, setId] = useState(start)
   const lastIndex = useRef(0)
   let index = list.findIndex((i) => i.id === id)
@@ -35,6 +37,8 @@ export function Viewer({ list, start, from, context, onClose, onHide }: Props) {
   const reduce = useStore((s) => s.meta.settings.reduceEffects)
   const stage = useRef<HTMLDivElement>(null)
   useBack(true, onClose)
+  // Decrypted copies made for viewing are deleted as soon as the viewer closes.
+  useEffect(() => () => { if (context.vault) native.vaultWipe().catch(() => {}) }, [])
   useEffect(() => { if (!item) onClose(); else if (item.id !== id) setId(item.id) }, [item?.id])
 
   // The photo grows out of the thumbnail that was tapped.
@@ -69,23 +73,24 @@ export function Viewer({ list, start, from, context, onClose, onHide }: Props) {
           <div className="fade absolute inset-x-0 top-0 flex items-center justify-between px-3 pt-[calc(var(--top)+8px)]">
             <IconButton label="Back" onClick={onClose}><Back /></IconButton>
             <div className="flex gap-2">
-              {!context.trash && (
+              {!context.trash && !context.vault && (
                 <IconButton label={favourite ? 'Remove from favourites' : 'Add to favourites'} onClick={() => { tap(); setFavourite([item.id], !favourite); if (!favourite) setBurst((b) => b + 1) }}>
                   <span key={burst} className={favourite && burst ? 'pop' : ''}><Heart filled={favourite} /></span>
                 </IconButton>
               )}
-              <IconButton label="Share" onClick={() => shareItems([item])}><Share /></IconButton>
+              {!context.vault && <IconButton label="Share" onClick={() => shareItems([item])}><Share /></IconButton>}
               <GlassDropdownMenu>
                 <GlassDropdownMenuTrigger asChild><GlassButton aria-label="More options" size="lg" className="w-12 !px-0"><More /></GlassButton></GlassDropdownMenuTrigger>
                 <GlassDropdownMenuContent align="end">
                   <GlassDropdownMenuItem onSelect={() => { setShow(true); setChrome(false) }}>Slideshow</GlassDropdownMenuItem>
                   <GlassDropdownMenuItem onSelect={() => setInfo(true)}>View details</GlassDropdownMenuItem>
-                  {!context.trash && <GlassDropdownMenuItem onSelect={() => setPicking(true)}>{context.album ? 'Move to album' : 'Add to album'}</GlassDropdownMenuItem>}
+                  {!context.trash && !context.vault && <GlassDropdownMenuItem onSelect={() => setPicking(true)}>{context.album ? 'Move to album' : 'Add to album'}</GlassDropdownMenuItem>}
                   {context.album && <GlassDropdownMenuItem onSelect={() => { editAlbum(context.album!, { cover: item.id }); say('Album cover changed') }}>Use as cover</GlassDropdownMenuItem>}
                   {context.album && <GlassDropdownMenuItem onSelect={() => removeFromAlbum(context.album!, [item.id])}>Remove from album</GlassDropdownMenuItem>}
-                  {item.kind === 'image' && <GlassDropdownMenuItem onSelect={() => native.setWallpaper({ uri: item.uri, mime: item.mime }).catch(() => say('No app can set this as wallpaper'))}>Set as wallpaper</GlassDropdownMenuItem>}
-                  {!context.trash && <GlassDropdownMenuItem onSelect={() => (context.hidden ? setHidden([item.id], false) : onHide([item]))}>{context.hidden ? 'Unhide' : 'Hide'}</GlassDropdownMenuItem>}
-                  <GlassDropdownMenuItem destructive onSelect={() => (context.trash || context.hidden ? setErasing(true) : moveToTrash([item]))}>{context.trash || context.hidden ? 'Delete permanently' : 'Delete'}</GlassDropdownMenuItem>
+                  {item.kind === 'image' && !context.vault && <GlassDropdownMenuItem onSelect={() => native.setWallpaper({ uri: item.uri, mime: item.mime }).catch(() => say('No app can set this as wallpaper'))}>Set as wallpaper</GlassDropdownMenuItem>}
+                  {context.vault && <GlassDropdownMenuItem onSelect={() => restoreFromVault([item])}>Move out of vault</GlassDropdownMenuItem>}
+                  {!context.trash && !context.vault && <GlassDropdownMenuItem onSelect={() => (context.hidden ? setHidden([item.id], false) : onPrivate([item]))}>{context.hidden ? 'Unhide' : 'Make private'}</GlassDropdownMenuItem>}
+                  <GlassDropdownMenuItem destructive onSelect={() => (context.trash || context.hidden || context.vault ? setErasing(true) : moveToTrash([item]))}>{context.trash || context.hidden || context.vault ? 'Delete permanently' : 'Delete'}</GlassDropdownMenuItem>
                 </GlassDropdownMenuContent>
               </GlassDropdownMenu>
             </div>
@@ -108,14 +113,14 @@ export function Viewer({ list, start, from, context, onClose, onHide }: Props) {
               ['File size', formatSize(item.size)],
               ['Type', item.mime],
               ...(item.kind === 'video' ? [['Duration', formatDuration(item.duration)]] : []),
-              ['Location', item.path ? item.path + item.name : 'Not available'],
+              ['Location', context.vault ? 'Encrypted inside MOMENTO' : item.path ? item.path + item.name : 'Not available'],
             ] as [string, string][]).map(([k, v]) => (
               <div key={k}><dt className="text-xs text-muted">{k}</dt><dd className="break-all">{v}</dd></div>
             ))}
           </dl>
         </Sheet>
       )}
-      <Confirm slide open={erasing} title="Permanently delete this item?" text="The file is removed from your device for every app. This can’t be undone." action="Delete" onClose={() => setErasing(false)} onConfirm={() => { setErasing(false); deleteForever([item]) }} />
+      <Confirm slide open={erasing} title="Permanently delete this item?" text={context.vault ? 'The encrypted file is erased from MOMENTO. This can’t be undone.' : 'The file is removed from your device for every app. This can’t be undone.'} action="Delete" onClose={() => setErasing(false)} onConfirm={() => { setErasing(false); if (context.vault) eraseFromVault([item]); else deleteForever([item]) }} />
       {picking && <AlbumPicker ids={[item.id]} from={context.album} onClose={() => setPicking(false)} />}
     </div>
   )
@@ -224,8 +229,9 @@ function Photo({ item, zoom, moving }: { item: MediaItem; zoom?: { s: number; x:
   const zoomed = (zoom?.s ?? 1) > 1.4
   useEffect(() => {
     let live = true
-    if (item.mime === 'image/gif') setScreen(fileUrl(item.uri))
-    else native.preview({ uri: item.uri, size: Math.min(2560, Math.round(Math.max(innerWidth, innerHeight) * devicePixelRatio)) })
+    if (item.mime === 'image/gif' && !isVault(item)) setScreen(fileUrl(item.uri))
+    else if (item.mime === 'image/gif') native.vaultOpen({ id: vaultKey(item) }).then(({ path }) => { if (live) setScreen(fileUrl(path)) }).catch(() => { if (live) setFailed(true) })
+    else preview(item, Math.min(2560, Math.round(Math.max(innerWidth, innerHeight) * devicePixelRatio)))
       .then(({ path }) => { if (live) setScreen(fileUrl(path)) }).catch(() => { if (live) setFailed(true) })
     return () => { live = false }
   }, [item.uri])
@@ -233,7 +239,7 @@ function Photo({ item, zoom, moving }: { item: MediaItem; zoom?: { s: number; x:
     if (!zoomed || full || item.mime === 'image/gif') return
     let live = true
     // Capped at 8192 px, above which a WebView runs out of texture and memory.
-    native.preview({ uri: item.uri, size: Math.min(8192, Math.max(item.width, item.height, 2560)) }).then(({ path }) => { if (live) setFull(fileUrl(path)) }).catch(() => {})
+    preview(item, Math.min(8192, Math.max(item.width, item.height, 2560))).then(({ path }) => { if (live) setFull(fileUrl(path)) }).catch(() => {})
     return () => { live = false }
   }, [zoomed])
   if (failed) return <div className="grid size-full place-items-center px-8 text-center text-sm text-white/70">This photo can no longer be opened. It may have been moved or deleted.</div>
@@ -253,6 +259,15 @@ function Video({ item, active, controls }: { item: MediaItem; active: boolean; c
   const [volume, setVolume] = useState(100)
   const reduce = useStore((s) => s.meta.settings.reduceEffects)
   const [failed, setFailed] = useState(false)
+  // A vault video is decrypted to a private temporary file the first time it is played.
+  const vault = isVault(item)
+  const [src, setSrc] = useState(vault ? '' : fileUrl(item.uri))
+  useEffect(() => {
+    if (!vault || !active || src) return
+    let live = true
+    native.vaultOpen({ id: vaultKey(item) }).then(({ path }) => { if (live) setSrc(fileUrl(path)) }).catch(() => { if (live) setFailed(true) })
+    return () => { live = false }
+  }, [active])
   useEffect(() => { if (!active) ref.current?.pause() }, [active])
   useEffect(() => { if (ref.current) { ref.current.volume = volume / 100; ref.current.muted = volume === 0 } }, [volume])
   useEffect(() => {
@@ -264,14 +279,16 @@ function Video({ item, active, controls }: { item: MediaItem; active: boolean; c
   if (!active) return <img src={thumb.src} alt="" className="size-full object-contain" />
   return (
     <div className="relative size-full">
-      <video ref={ref} src={fileUrl(item.uri)} poster={thumb.src} playsInline preload="metadata" className="size-full object-contain"
+      <video ref={ref} src={src || undefined} poster={thumb.src} playsInline preload="metadata" className="size-full object-contain"
         onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
         onLoadedMetadata={(e) => { if (isFinite(e.currentTarget.duration)) setDuration(e.currentTarget.duration) }} onError={() => setFailed(true)} />
       {failed ? (
         <div data-controls className="absolute inset-x-0 bottom-24 text-center text-sm">
           <p>This video can’t be played here.</p>
-          <button className="mt-2 min-h-11 underline" onClick={() => native.openWith({ uri: item.uri, mime: item.mime }).catch(() => say('No app can play this video'))}>Open in another app</button>
+          {!vault && <button className="mt-2 min-h-11 underline" onClick={() => native.openWith({ uri: item.uri, mime: item.mime }).catch(() => say('No app can play this video'))}>Open in another app</button>}
         </div>
+      ) : vault && !src ? (
+        <p role="status" className="absolute inset-x-0 bottom-24 text-center text-sm text-white/80">Decrypting…</p>
       ) : !playing && (
         <button data-controls aria-label="Play" onClick={toggle} className="absolute top-1/2 left-1/2 grid size-16 -translate-1/2 place-items-center rounded-full bg-black/50"><Play filled /></button>
       )}

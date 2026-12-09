@@ -9,9 +9,9 @@ import { useBack } from '@/lib/back'
 import { tap } from '@/lib/haptics'
 import { useLibrary } from '@/lib/library'
 import { daysLeft, sortItems } from '@/lib/logic'
-import { deleteAlbum, editAlbum, refresh, removeFromAlbum, restore, setFavourite, setHidden, setState, update, useStore } from '@/lib/store'
+import { deleteAlbum, editAlbum, refresh, refreshVault, removeFromAlbum, restore, setFavourite, setHidden, setState, update, useStore } from '@/lib/store'
 import type { MediaItem } from '@/lib/types'
-import { AlbumPicker, deleteForever, moveToTrash, say, shareItems } from '@/ui/actions'
+import { AlbumPicker, deleteForever, eraseFromVault, lockVault, moveToTrash, moveToVault, PrivateSheet, restoreFromVault, say, shareItems } from '@/ui/actions'
 import { Confirm, Empty, IconButton, Page, Prompt } from '@/ui/common'
 import { Grid, type Selection } from '@/ui/Grid'
 import { Viewer, type ViewerContext } from '@/ui/Viewer'
@@ -22,7 +22,7 @@ import { SettingsScreen } from '@/screens/Settings'
 import { Lock, type LockMode } from '@/screens/Lock'
 
 type Tab = 'photos' | 'albums' | 'favourites' | 'search'
-type Overlay = { type: 'album'; ref: AlbumRef } | { type: 'settings' } | { type: 'trash' } | { type: 'hidden' } | null
+type Overlay = { type: 'album'; ref: AlbumRef } | { type: 'settings' } | { type: 'trash' } | { type: 'hidden' } | { type: 'vault' } | null
 type Viewing = { ids: string[]; start: string; from?: DOMRect; context: ViewerContext } | null
 
 function useTheme() {
@@ -66,6 +66,7 @@ export function App() {
   }
   const meta = useStore((s) => s.meta)
   const items = useStore((s) => s.items)
+  const vaultItems = useStore((s) => s.vault)
   const library = useLibrary()
   const [tab, setTab] = useState<Tab>('photos')
   const [overlay, setOverlay] = useState<Overlay>(null)
@@ -77,6 +78,7 @@ export function App() {
   const [renaming, setRenaming] = useState(false)
   const [removing, setRemoving] = useState(false)
   const [erasing, setErasing] = useState<MediaItem[] | null>(null)
+  const [privateFor, setPrivateFor] = useState<MediaItem[] | null>(null)
   const [lock, setLock] = useState<{ mode: LockMode; then: () => void } | null>(null)
   const selection = useMemo<Selection>(() => ({ ids, set: setIds }), [ids])
   const clear = useCallback(() => setIds(new Set()), [])
@@ -92,6 +94,7 @@ export function App() {
   const favourites = useMemo(() => { const f = new Set(meta.favourites); return sortItems(library.filter((i) => f.has(i.id)), meta.settings.favSort) }, [library, meta.favourites, meta.settings.favSort])
   const trashed = useMemo(() => { const by = new Map(items.map((i) => [i.id, i])); return meta.trash.flatMap((t) => by.get(t.id) ?? []) }, [items, meta.trash])
   const hidden = useMemo(() => { const h = new Set(meta.hidden), t = new Set(meta.trash.map((x) => x.id)); return sortItems(items.filter((i) => h.has(i.id) && !t.has(i.id)), meta.settings.sort) }, [items, meta.hidden, meta.trash, meta.settings.sort])
+  const vaulted = useMemo(() => sortItems(vaultItems, meta.settings.sort), [vaultItems, meta.settings.sort])
   const expired = useMemo(() => { const old = new Set(meta.trash.filter((t) => daysLeft(t.at) === 0).map((t) => t.id)); return trashed.filter((i) => old.has(i.id)) }, [trashed, meta.trash])
   const leftBy = useMemo(() => new Map(meta.trash.map((t) => [t.id, daysLeft(t.at)])), [meta.trash])
   const missing = meta.trash.filter((t) => !items.some((i) => i.id === t.id))
@@ -102,12 +105,13 @@ export function App() {
   // The viewer follows live lists, so deleting or unfavouriting moves it on.
   const viewList = useMemo(() => {
     if (!viewing) return []
-    const source = viewing.context.trash ? trashed : viewing.context.hidden ? hidden : viewing.context.album ? library.filter((i) => meta.albums.find((a) => a.id === viewing.context.album)?.items.includes(i.id)) : library
+    const source = viewing.context.vault ? vaulted : viewing.context.trash ? trashed : viewing.context.hidden ? hidden : viewing.context.album ? library.filter((i) => meta.albums.find((a) => a.id === viewing.context.album)?.items.includes(i.id)) : library
     const by = new Map(source.map((i) => [i.id, i]))
     return viewing.ids.flatMap((id) => by.get(id) ?? [])
-  }, [viewing, trashed, hidden, library, meta.albums])
+  }, [viewing, trashed, hidden, vaulted, library, meta.albums])
 
   const openHidden = () => setLock({ mode: 'unlock', then: () => show({ type: 'hidden' }) })
+  const openVault = () => setLock({ mode: 'unlock', then: async () => { await refreshVault(); show({ type: 'vault' }) } })
   const hide = async (list: MediaItem[]) => {
     const status = await native.pinStatus().catch(() => null)
     if (!status) return say('Available in the Android app')
@@ -122,18 +126,22 @@ export function App() {
       if (isActive) return void refresh()
       // Lock as soon as the app leaves the screen.
       setState({ unlocked: false })
+      lockVault()
       setLock(null)
-      setOverlay((o) => (o?.type === 'hidden' ? null : o))
-      setViewing((v) => (v?.context.hidden ? null : v))
+      setPrivateFor(null)
+      setOverlay((o) => (o?.type === 'hidden' || o?.type === 'vault' ? null : o))
+      setViewing((v) => (v?.context.hidden || v?.context.vault ? null : v))
     })
     return () => void sub.then((s) => s.remove())
   }, [])
-  useEffect(() => { if (isDevice) native.setSecure({ secure: overlay?.type === 'hidden' }).catch(() => {}) }, [overlay?.type])
+  // Leaving the vault by any route empties everything that was decrypted.
+  useEffect(() => { if (overlay?.type !== 'vault') return; return () => lockVault() }, [overlay?.type])
+  useEffect(() => { if (isDevice) native.setSecure({ secure: overlay?.type === 'hidden' || overlay?.type === 'vault' }).catch(() => {}) }, [overlay?.type])
 
   if (!ready) return <div className="grid h-full place-items-center"><span className="wordmark text-xl">MOMENTO</span></div>
 
   const readable = access === 'full' || access === 'partial'
-  const current = overlay?.type === 'album' ? albumItems : overlay?.type === 'hidden' ? hidden : overlay?.type === 'trash' ? trashed : tab === 'favourites' ? favourites : library
+  const current = overlay?.type === 'album' ? albumItems : overlay?.type === 'vault' ? vaulted : overlay?.type === 'hidden' ? hidden : overlay?.type === 'trash' ? trashed : tab === 'favourites' ? favourites : library
   const selected = current.filter((i) => ids.has(i.id))
 
   const skeleton = <div className="grid grid-cols-3 gap-0.5" aria-label="Loading" role="status">{Array.from({ length: 18 }, (_, i) => <div key={i} className="skeleton aspect-square rounded bg-surface" />)}</div>
@@ -173,6 +181,11 @@ export function App() {
             <GlassButtonGroupItem onClick={() => { restore([...ids]); clear(); say('Restored') }}>Restore</GlassButtonGroupItem>
             <GlassButtonGroupItem aria-label="Delete permanently" onClick={() => setErasing(selected)}><I.Trash /></GlassButtonGroupItem>
           </>
+        ) : overlay?.type === 'vault' ? (
+          <>
+            <GlassButtonGroupItem onClick={() => { restoreFromVault(selected); clear() }}>Move out of vault</GlassButtonGroupItem>
+            <GlassButtonGroupItem aria-label="Delete permanently" onClick={() => setErasing(selected)}><I.Trash /></GlassButtonGroupItem>
+          </>
         ) : (
           <>
             <GlassButtonGroupItem aria-label="Share" onClick={() => shareItems(selected)}><I.Share /></GlassButtonGroupItem>
@@ -180,7 +193,7 @@ export function App() {
             <GlassButtonGroupItem aria-label="Add to album" onClick={() => setPicking(true)}><I.AddTo /></GlassButtonGroupItem>
             {overlay?.type === 'hidden'
               ? <GlassButtonGroupItem onClick={() => { setHidden([...ids], false); clear(); say('Unhidden') }}>Unhide</GlassButtonGroupItem>
-              : <GlassButtonGroupItem aria-label="Hide" onClick={() => hide(selected)}><I.EyeOff /></GlassButtonGroupItem>}
+              : <GlassButtonGroupItem aria-label="Make private" onClick={() => setPrivateFor(selected)}><I.Lock /></GlassButtonGroupItem>}
             {album && <GlassButtonGroupItem onClick={() => { removeFromAlbum(album.id, [...ids]); clear() }}>Remove</GlassButtonGroupItem>}
             <GlassButtonGroupItem aria-label="Delete" onClick={() => { if (overlay?.type === 'hidden') setErasing(selected); else { moveToTrash(selected); clear() } }}><I.Trash /></GlassButtonGroupItem>
           </>
@@ -195,7 +208,7 @@ export function App() {
         <div key={tab} className="screen h-full">
           {!readable && tab !== 'albums' ? <>{home}<Permission /></>
             : tab === 'photos' ? <Grid items={photos} selection={selection} onOpen={open(photos)} header={<>{home}{!photos.length && (loading ? skeleton : <Empty icon={<I.Photos />} title="No photos yet" text="Pictures and videos on this device will appear here." />)}</>} />
-            : tab === 'albums' ? <AlbumsScreen library={library} onOpen={(ref) => show({ type: 'album', ref })} onTrash={() => show({ type: 'trash' })} onHidden={openHidden} />
+            : tab === 'albums' ? <AlbumsScreen library={library} onOpen={(ref) => show({ type: 'album', ref })} onTrash={() => show({ type: 'trash' })} onHidden={openHidden} onVault={openVault} />
             : tab === 'favourites' ? <Grid items={favourites} selection={selection} onOpen={open(favourites)} header={favHeader} />
             : <SearchScreen library={library} selection={selection} query={query} setQuery={setQuery} onOpen={(list, item, from) => open(list)(item, from)} />}
         </div>
@@ -251,18 +264,32 @@ export function App() {
       {overlay?.type === 'hidden' && unlocked && (
         <Page title="Hidden" onBack={() => (ids.size ? clear() : (setOverlay(null), setState({ unlocked: false })))}>
           <Grid items={hidden} selection={selection} onOpen={open(hidden, { hidden: true })} header={
-            <div className="px-4 pb-3"><p className="text-xs text-muted">Locked inside MOMENTO only. These files are not encrypted, and other gallery apps can still show them.</p>{!hidden.length && <Empty icon={<I.EyeOff />} title="Nothing hidden" text="Long-press photos and choose Hide." />}</div>
+            <div className="px-4 pb-3"><p className="text-xs text-muted">Locked inside MOMENTO only. These files are not encrypted, and other gallery apps can still show them.</p>{hidden.length > 0 && <button className="min-h-11 text-xs underline" onClick={() => moveToVault(hidden)}>Encrypt all {hidden.length} in the private vault</button>}{!hidden.length && <Empty icon={<I.EyeOff />} title="Nothing hidden" text="Long-press photos and choose Hide." />}</div>
+          } />
+        </Page>
+      )}
+
+      {overlay?.type === 'vault' && unlocked && (
+        <Page title="Private vault" onBack={() => (ids.size ? clear() : (setOverlay(null), setState({ unlocked: false })))}>
+          <Grid items={vaulted} selection={selection} onOpen={open(vaulted, { vault: true })} header={
+            <div className="px-4 pb-3">
+              <p className="text-xs text-muted">Encrypted inside MOMENTO with a key held in Android Keystore. Gallery apps can’t see these files. Uninstalling MOMENTO or clearing its data erases the vault for good.</p>
+              {!vaulted.length && <Empty icon={<I.Lock />} title="The vault is empty" text="Select photos or videos, tap the lock, and choose the encrypted vault." />}
+            </div>
           } />
         </Page>
       )}
 
       {adding && album && <PhotoPicker items={photos.filter((i) => !album.items.includes(i.id))} onClose={() => setAdding(false)} onAdd={(list) => { editAlbum(album.id, { items: [...album.items, ...list] }); setAdding(false) }} />}
-      {viewing && viewList.length > 0 && <Viewer list={viewList} start={viewing.start} from={viewing.from} context={viewing.context} onClose={() => setViewing(null)} onHide={hide} />}
+      {viewing && viewList.length > 0 && <Viewer list={viewList} start={viewing.start} from={viewing.from} context={viewing.context} onClose={() => setViewing(null)} onPrivate={setPrivateFor} />}
       {toolbar}
+      {privateFor && <PrivateSheet onClose={() => setPrivateFor(null)}
+        onVault={() => { const list = privateFor; setPrivateFor(null); clear(); moveToVault(list) }}
+        onHide={() => { const list = privateFor; setPrivateFor(null); hide(list) }} />}
       {picking && <AlbumPicker ids={[...ids]} onClose={(done) => { setPicking(false); if (done) clear() }} />}
       <Prompt open={renaming} title="Rename Album" label="Album name" action="Rename" initial={album?.name} onClose={() => setRenaming(false)} onSubmit={(name) => { if (album) editAlbum(album.id, { name }); setRenaming(false) }} />
       <Confirm open={removing} title={`Delete “${album?.name ?? ''}”?`} text="The album is removed. Its photos stay on your device." action="Delete Album" onClose={() => setRemoving(false)} onConfirm={() => { setRemoving(false); setOverlay(null); if (album) deleteAlbum(album.id) }} />
-      <Confirm slide open={Boolean(erasing)} title={`Permanently delete ${erasing?.length ?? 0} item${erasing?.length === 1 ? '' : 's'}?`} text="The files are removed from your device for every app. This can’t be undone." action="Delete" onClose={() => setErasing(null)} onConfirm={() => { const list = erasing!; setErasing(null); clear(); deleteForever(list) }} />
+      <Confirm slide open={Boolean(erasing)} title={`Permanently delete ${erasing?.length ?? 0} item${erasing?.length === 1 ? '' : 's'}?`} text={overlay?.type === 'vault' ? 'The encrypted files are erased from MOMENTO. This can’t be undone.' : 'The files are removed from your device for every app. This can’t be undone.'} action="Delete" onClose={() => setErasing(null)} onConfirm={() => { const list = erasing!; setErasing(null); clear(); if (overlay?.type === 'vault') eraseFromVault(list); else deleteForever(list) }} />
       {lock && <Lock mode={lock.mode} onClose={() => setLock(null)} onDone={() => { const then = lock.then; setLock(null); then() }} />}
       <GlassToaster side="bottom" align="center" gather={false} offset={96} />
     </main>

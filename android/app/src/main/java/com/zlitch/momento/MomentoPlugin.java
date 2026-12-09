@@ -6,6 +6,7 @@ import android.app.PendingIntent;
 import android.app.RecoverableSecurityException;
 import android.content.ClipData;
 import android.content.ContentResolver;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -21,10 +22,12 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.CancellationSignal;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.MediaStore;
 import android.provider.Settings;
+import android.util.Base64;
 import android.util.Size;
 import android.view.WindowManager;
 import androidx.activity.result.ActivityResult;
@@ -42,9 +45,12 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -66,6 +72,7 @@ public class MomentoPlugin extends Plugin {
     private final Map<String, CancellationSignal> pending = new ConcurrentHashMap<>();
     private ContentObserver observer;
     private PinStore pins;
+    private Vault vault;
     private ActivityResultLauncher<IntentSenderRequest> deleteLauncher;
     private PluginCall deleteCall;
     private List<Uri> deleteQueue = new ArrayList<>();
@@ -73,6 +80,7 @@ public class MomentoPlugin extends Plugin {
     @Override
     public void load() {
         pins = new PinStore(getContext());
+        vault = new Vault(getContext());
         observer = new ContentObserver(new Handler(Looper.getMainLooper())) {
             @Override
             public void onChange(boolean selfChange) {
@@ -84,6 +92,12 @@ public class MomentoPlugin extends Plugin {
         resolver.registerContentObserver(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true, observer);
         deleteLauncher = getActivity().registerForActivityResult(new ActivityResultContracts.StartIntentSenderForResult(), this::onDeleteResult);
         io.execute(this::trimCache);
+    }
+
+    /** Decrypted copies never outlive the app being on screen. */
+    @Override
+    protected void handleOnStop() {
+        io.execute(vault::wipeTemp);
     }
 
     @Override
@@ -505,7 +519,7 @@ public class MomentoPlugin extends Plugin {
         if (call != null) finish(call, deleted);
     }
 
-    // ---- Hidden lock ----
+    // ---- Private items: PIN, biometrics and the encrypted vault ----
 
     private boolean biometricAvailable() {
         return BiometricManager.from(getContext()).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK) == BiometricManager.BIOMETRIC_SUCCESS;
@@ -571,7 +585,7 @@ public class MomentoPlugin extends Plugin {
                 }
             });
             prompt.authenticate(new BiometricPrompt.PromptInfo.Builder()
-                    .setTitle("Unlock Hidden")
+                    .setTitle("Unlock private items")
                     .setNegativeButtonText("Use PIN")
                     .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK)
                     .build());
@@ -584,6 +598,227 @@ public class MomentoPlugin extends Plugin {
         getActivity().runOnUiThread(() -> {
             if (secure) getActivity().getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
             else getActivity().getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            call.resolve();
+        });
+    }
+
+    // ---- Encrypted vault ----
+
+    private Bitmap thumbBitmap(Uri uri, String id, boolean video, int size) throws Exception {
+        if (Build.VERSION.SDK_INT >= 29) return getContext().getContentResolver().loadThumbnail(uri, new Size(size, size), new CancellationSignal());
+        if (video) return MediaStore.Video.Thumbnails.getThumbnail(getContext().getContentResolver(), Long.parseLong(id), MediaStore.Video.Thumbnails.MINI_KIND, null);
+        return decodeLegacy(uri, size);
+    }
+
+    private Bitmap decodePreview(File file, int size) throws Exception {
+        if (Build.VERSION.SDK_INT >= 28) {
+            return ImageDecoder.decodeBitmap(ImageDecoder.createSource(file), (decoder, info, source) -> {
+                Size s = info.getSize();
+                float scale = Math.min(1f, (float) size / Math.max(s.getWidth(), s.getHeight()));
+                decoder.setTargetSize(Math.max(1, Math.round(s.getWidth() * scale)), Math.max(1, Math.round(s.getHeight() * scale)));
+                decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
+            });
+        }
+        return decodeLegacy(Uri.fromFile(file), size);
+    }
+
+    /** Encrypts each file into the vault. The originals are untouched here; the app deletes them afterwards, with Android's confirmation. */
+    @PluginMethod
+    public void vaultAdd(PluginCall call) {
+        io.execute(() -> {
+            try {
+                JSArray items = call.getArray("items");
+                JSArray added = new JSArray();
+                int failed = 0;
+                for (int i = 0; i < items.length(); i++) {
+                    try {
+                        JSObject item = JSObject.fromJSONObject(items.getJSONObject(i));
+                        Uri uri = Uri.parse(item.getString("uri"));
+                        boolean video = "video".equals(item.getString("kind"));
+                        byte[] thumb = null;
+                        try {
+                            Bitmap bitmap = thumbBitmap(uri, item.getString("id"), video, 384);
+                            if (bitmap != null) {
+                                ByteArrayOutputStream jpeg = new ByteArrayOutputStream();
+                                bitmap.compress(Bitmap.CompressFormat.JPEG, 82, jpeg);
+                                bitmap.recycle();
+                                thumb = jpeg.toByteArray();
+                            }
+                        } catch (Exception | OutOfMemoryError noThumbnail) {
+                            // The file is still kept; its tile shows a placeholder.
+                        }
+                        JSObject meta = new JSObject();
+                        for (String key : new String[]{"name", "mime", "kind", "date", "width", "height", "duration"}) meta.put(key, item.opt(key));
+                        meta.put("added", System.currentTimeMillis());
+                        String id;
+                        try (InputStream in = getContext().getContentResolver().openInputStream(uri)) {
+                            if (in == null) throw new IOException("Unreadable");
+                            id = vault.add(in, thumb, meta);
+                        }
+                        JSObject done = new JSObject();
+                        done.put("vaultId", id);
+                        done.put("uri", uri.toString());
+                        added.put(done);
+                    } catch (Exception | OutOfMemoryError e) {
+                        failed++;
+                    }
+                }
+                JSObject result = new JSObject();
+                result.put("added", added);
+                result.put("failed", failed);
+                call.resolve(result);
+            } catch (Exception e) {
+                call.reject("Could not encrypt these files", e);
+            }
+        });
+    }
+
+    @PluginMethod
+    public void vaultList(PluginCall call) {
+        io.execute(() -> {
+            JSObject result = new JSObject();
+            result.put("items", vault.list());
+            call.resolve(result);
+        });
+    }
+
+    @PluginMethod
+    public void vaultThumb(PluginCall call) {
+        decoders.execute(() -> {
+            try {
+                JSObject result = new JSObject();
+                result.put("data", "data:image/jpeg;base64," + Base64.encodeToString(vault.thumbnail(call.getString("id", "")), Base64.NO_WRAP));
+                call.resolve(result);
+            } catch (Exception e) {
+                call.reject("Thumbnail unavailable");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void vaultOpen(PluginCall call) {
+        io.execute(() -> {
+            try {
+                resolveFile(call, vault.open(call.getString("id", "")));
+            } catch (Exception e) {
+                call.reject("Could not open this file", e);
+            }
+        });
+    }
+
+    @PluginMethod
+    public void vaultPreview(PluginCall call) {
+        final int size = call.getInt("size", 2048);
+        decoders.execute(() -> {
+            try {
+                String id = call.getString("id", "");
+                File out = new File(vault.tempDir(), "p" + id + "_" + size + ".jpg");
+                if (!out.exists()) {
+                    Bitmap bitmap = decodePreview(vault.open(id), size);
+                    if (bitmap == null) throw new IOException("Unreadable");
+                    save(bitmap, out, 92);
+                    bitmap.recycle();
+                }
+                resolveFile(call, out);
+            } catch (Exception | OutOfMemoryError e) {
+                call.reject("Image unavailable");
+            }
+        });
+    }
+
+    /** Decrypts files back into the gallery (Pictures/MOMENTO or Movies/MOMENTO) and removes them from the vault. */
+    @PluginMethod
+    public void vaultRestore(PluginCall call) {
+        if (Build.VERSION.SDK_INT < 29 && !granted(Manifest.permission.WRITE_EXTERNAL_STORAGE)) {
+            call.reject("Allow storage access for MOMENTO in Android settings to restore files on this Android version");
+            return;
+        }
+        io.execute(() -> {
+            try {
+                JSArray ids = call.getArray("ids");
+                JSArray restored = new JSArray();
+                int failed = 0;
+                for (int i = 0; i < ids.length(); i++) {
+                    String id = ids.getString(i);
+                    try {
+                        restoreOne(id);
+                        restored.put(id);
+                    } catch (Exception e) {
+                        failed++;
+                    }
+                }
+                JSObject result = new JSObject();
+                result.put("restored", restored);
+                result.put("failed", failed);
+                call.resolve(result);
+            } catch (Exception e) {
+                call.reject("Could not restore", e);
+            }
+        });
+    }
+
+    private void restoreOne(String id) throws Exception {
+        JSObject meta = vault.meta(id);
+        String name = meta.getString("name");
+        boolean video = "video".equals(meta.optString("kind"));
+        ContentResolver resolver = getContext().getContentResolver();
+        ContentValues values = new ContentValues();
+        values.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+        values.put(MediaStore.MediaColumns.MIME_TYPE, meta.optString("mime", video ? "video/mp4" : "image/jpeg"));
+        Uri collection = video ? MediaStore.Video.Media.EXTERNAL_CONTENT_URI : MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
+        if (Build.VERSION.SDK_INT >= 29) {
+            values.put(MediaStore.MediaColumns.RELATIVE_PATH, (video ? Environment.DIRECTORY_MOVIES : Environment.DIRECTORY_PICTURES) + "/MOMENTO");
+            values.put(MediaStore.MediaColumns.DATE_TAKEN, meta.optLong("date"));
+            values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+            Uri uri = resolver.insert(collection, values);
+            if (uri == null) throw new IOException("Android refused the new file");
+            try {
+                try (OutputStream out = resolver.openOutputStream(uri)) {
+                    if (out == null) throw new IOException("Could not write");
+                    vault.decryptTo(id, out);
+                }
+                ContentValues finished = new ContentValues();
+                finished.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                resolver.update(uri, finished, null, null);
+            } catch (Exception e) {
+                resolver.delete(uri, null, null);
+                throw e;
+            }
+        } else {
+            File folder = new File(Environment.getExternalStoragePublicDirectory(video ? Environment.DIRECTORY_MOVIES : Environment.DIRECTORY_PICTURES), "MOMENTO");
+            folder.mkdirs();
+            File target = new File(folder, name);
+            for (int n = 1; target.exists(); n++) target = new File(folder, n + "_" + name);
+            try (java.io.FileOutputStream out = new java.io.FileOutputStream(target)) {
+                vault.decryptTo(id, out);
+            } catch (Exception e) {
+                target.delete();
+                throw e;
+            }
+            values.put("_data", target.getPath());
+            values.put("datetaken", meta.optLong("date"));
+            resolver.insert(collection, values);
+        }
+        vault.delete(id);
+    }
+
+    @PluginMethod
+    public void vaultDelete(PluginCall call) {
+        io.execute(() -> {
+            try {
+                JSArray ids = call.getArray("ids");
+                for (int i = 0; i < ids.length(); i++) vault.delete(ids.getString(i));
+                call.resolve();
+            } catch (Exception e) {
+                call.reject("Could not delete", e);
+            }
+        });
+    }
+
+    @PluginMethod
+    public void vaultWipe(PluginCall call) {
+        io.execute(() -> {
+            vault.wipeTemp();
             call.resolve();
         });
     }

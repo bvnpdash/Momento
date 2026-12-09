@@ -13,7 +13,7 @@ BRIDGE = r"""
     mime:i===4?'video/mp4':'image/jpeg', date: now - Math.floor(i/7)*86400000 - i*1000, width:3000, height:4000, size:2400000, duration:i===4?65000:0,
     bucket:i%9===3?'Screenshots':'Camera', path:i%9===3?'Pictures/Screenshots/':'DCIM/Camera/' }));
   const num = u => Number(u.split('/').pop());
-  let pin = null; window.__calls = [];
+  let pin = null, vault = []; window.__calls = [];
   const log = (n,o) => window.__calls.push([n,o]);
   window.__bridge = {
     access: async()=>({access:'full'}), requestAccess: async()=>({access:'full'}), openAppSettings: async()=>{},
@@ -23,6 +23,10 @@ BRIDGE = r"""
     remove: async({uris})=>{ log('remove',uris); items=items.filter(i=>!uris.includes(i.uri)); return {deleted:true} },
     pinStatus: async()=>({hasPin:!!pin,biometric:false}), setPin: async o=>{pin=o.pin}, checkPin: async o=>({ok:o.pin===pin,waitSeconds:0}),
     biometricAuth: async()=>({ok:false}), setSecure: async()=>{}, addListener: async()=>({remove(){}}),
+    vaultList: async()=>({items:vault}), vaultThumb: async()=>({data:pic(1,240,240)}), vaultPreview: async()=>({path:pic(2,900,1200)}), vaultOpen: async()=>({path:pic(2,900,1200)}),
+    vaultAdd: async({items:list})=>{ vault.push(...list.map(i=>({id:'v'+i.id,kind:i.kind,name:i.name,mime:i.mime,date:i.date,width:i.width,height:i.height,size:2400000,duration:i.duration,added:Date.now()}))); return {added:list.map(i=>({vaultId:'v'+i.id,uri:i.uri})),failed:0} },
+    vaultRestore: async({ids})=>{ log('restore',ids); vault=vault.filter(v=>!ids.includes(v.id)); return {restored:ids,failed:0} },
+    vaultDelete: async({ids})=>{ vault=vault.filter(v=>!ids.includes(v.id)) }, vaultWipe: async()=>{ log('wipe',[]) },
   };
 })();
 """
@@ -103,6 +107,18 @@ async def main():
             await pg.get_by_text('Nothing hidden').wait_for(); await btn('Back').click(); await btn('Hidden').click()
             await pg.get_by_placeholder('PIN').fill('1111'); await btn('Continue').click(); await pg.get_by_text('Wrong PIN').wait_for(); await btn('Cancel').click()
         await check('hidden album: PIN setup and wrong PIN rejected', hidden)
+        async def vault():
+            await nav('Photos'); await pg.wait_for_timeout(300)
+            box = await tiles.nth(3).bounding_box(); await pg.mouse.move(box['x']+30, box['y']+30); await pg.mouse.down(); await pg.wait_for_timeout(600); await pg.mouse.up()
+            await pg.get_by_text('1 selected').wait_for(); await btn('Make private').click(); await shot('15-make-private')
+            await pg.get_by_text('Move to the encrypted vault').click(); await pg.get_by_text('1 item moved to the vault').wait_for()
+            await nav('Albums'); await btn('Private vault').click(); await pg.get_by_placeholder('PIN').fill('2468'); await btn('Continue').click()
+            await pg.wait_for_timeout(700); assert await tiles.count() == 1; await shot('16-vault')
+            await tiles.first.click(); await pg.wait_for_timeout(500); await pg.mouse.click(195,420); await btn('More options').click(); await shot('17-vault-menu')
+            await pg.get_by_role('menuitem', name='Move out of vault').click(); await pg.get_by_text('1 item back in your gallery').wait_for()
+            calls = await pg.evaluate('window.__calls'); assert any(c[0]=='restore' for c in calls) and any(c[0]=='wipe' for c in calls)
+            await btn('Back').click(); await pg.wait_for_timeout(300)
+        await check('vault: make private, unlock, open, move out; temp files wiped', vault)
         async def settings():
             await nav('Photos'); await btn('Settings').click(); await pg.wait_for_timeout(600); await shot('11-settings')
             await pg.get_by_role('radio', name='Dark').click(force=True); await pg.wait_for_timeout(600); assert await pg.evaluate('document.documentElement.dataset.theme')=='dark'

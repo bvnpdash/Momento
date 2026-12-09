@@ -26,7 +26,7 @@ export function Lock({ mode, onDone, onClose }: { mode: LockMode; onDone: () => 
       open={step !== ''}
       secret
       title={step ? titles[step] : ''}
-      description={step === 'new' ? '4 to 12 digits. It cannot be recovered. Hidden only affects MOMENTO: files are not encrypted.' : undefined}
+      description={step === 'new' ? '4 to 12 digits. It cannot be recovered. It opens the private vault (encrypted) and Hidden (not encrypted).' : undefined}
       label="PIN"
       action="Continue"
       onClose={onClose}

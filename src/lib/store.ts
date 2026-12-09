@@ -1,13 +1,14 @@
 import { useSyncExternalStore } from 'react'
 import { native, isDevice } from './bridge'
 import type { Access, MediaItem, Meta } from './types'
+import type { VaultEntry } from './bridge'
 
 export const defaults: Meta = {
   favourites: [], albums: [], trash: [], hidden: [], recent: [],
   settings: { theme: 'system', columns: 3, gap: 2, sort: 'newest', grouping: true, favSort: 'newest', biometric: true, groupBy: 'day', reduceEffects: false },
 }
-type State = { ready: boolean; access: Access; loading: boolean; error: string; items: MediaItem[]; meta: Meta; unlocked: boolean }
-let state: State = { ready: false, access: 'prompt', loading: true, error: '', items: [], meta: defaults, unlocked: false }
+type State = { ready: boolean; access: Access; loading: boolean; error: string; items: MediaItem[]; meta: Meta; unlocked: boolean; vault: MediaItem[] }
+let state: State = { ready: false, access: 'prompt', loading: true, error: '', items: [], meta: defaults, unlocked: false, vault: [] }
 const listeners = new Set<() => void>()
 export const getState = () => state
 export function setState(patch: Partial<State>) {
@@ -99,4 +100,19 @@ export function forget(ids: string[]) {
     trash: m.trash.filter((t) => !ids.includes(t.id)), favourites: toggle(m.favourites, ids, false), hidden: toggle(m.hidden, ids, false),
     albums: m.albums.map((a) => ({ ...a, items: toggle(a.items, ids, false) })),
   }))
+}
+
+/** Vault items are addressed as `vault:<id>`, which no MediaStore item can be. */
+export const isVault = (item: Pick<MediaItem, 'uri'>) => item.uri.startsWith('vault:')
+export const vaultKey = (item: Pick<MediaItem, 'uri'>) => item.uri.slice('vault:'.length)
+const fromVault = (e: VaultEntry): MediaItem => ({ id: 'vault:' + e.id, uri: 'vault:' + e.id, kind: e.kind, name: e.name, mime: e.mime, date: e.date, width: e.width, height: e.height, size: e.size, duration: e.duration, bucket: 'Vault', path: '' })
+/** Reads the vault's contents. Only called after the person has unlocked; it is emptied again on lock. */
+export async function refreshVault() {
+  if (!isDevice) return
+  try {
+    const { items } = await native.vaultList()
+    setState({ vault: items.map(fromVault) })
+  } catch {
+    setState({ error: 'The vault could not be read.' })
+  }
 }
