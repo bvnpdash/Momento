@@ -2,6 +2,9 @@ name: Build Android APK
 on: [push, workflow_dispatch]
 permissions:
   contents: write
+concurrency:
+  group: apk-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   apk:
     runs-on: ubuntu-24.04

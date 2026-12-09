@@ -1,18 +1,1 @@
-<vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <path android:pathData="M42,28H66A14,14 0 0 1 80,42V66A14,14 0 0 1 66,80H42A14,14 0 0 1 28,66V42A14,14 0 0 1 42,28Z" android:strokeWidth="3" android:fillColor="#00000000">
-        <aapt:attr name="android:strokeColor">
-            <gradient android:type="linear" android:startX="28" android:startY="28" android:endX="80" android:endY="80">
-                <item android:offset="0" android:color="#FFF6EAD0"/>
-                <item android:offset="1" android:color="#FFC8A468"/>
-            </gradient>
-        </aapt:attr>
-    </path>
-    <path android:pathData="M54,43.5A10.5,10.5 0 1 1 54,64.5A10.5,10.5 0 1 1 54,43.5Z">
-        <aapt:attr name="android:fillColor">
-            <gradient android:type="linear" android:startX="44" android:startY="44" android:endX="64" android:endY="64">
-                <item android:offset="0" android:color="#FFF6EAD0"/>
-                <item android:offset="1" android:color="#FFC8A468"/>
-            </gradient>
-        </aapt:attr>
-    </path>
-</vector>
+<bitmap xmlns:android="http://schemas.android.com/apk/res/android" android:src="@drawable/ic_momento_art" android:gravity="fill"/>
