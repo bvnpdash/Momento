@@ -28,16 +28,33 @@ jobs:
           else
             echo "::warning::KEYSTORE_BASE64 is not set; this APK cannot update an installed one."
           fi
-      - run: chmod +x gradlew && ./gradlew assembleDebug
+      - name: Build signed release APK
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease \
+            -PmomentoVersionCode=$((100 + GITHUB_RUN_NUMBER)) \
+            -PmomentoVersionName=2.0.${GITHUB_RUN_NUMBER}
         working-directory: android
         env: { KEYSTORE_PASSWORD: "${{ secrets.KEYSTORE_PASSWORD }}" }
+      # update.json is what the app reads when you tap "Check for updates".
+      - name: Prepare release files
+        run: |
+          mkdir -p release
+          cp android/app/build/outputs/apk/release/app-release.apk release/momento.apk
+          SHA=$(sha256sum release/momento.apk | cut -d' ' -f1)
+          SIZE=$(stat -c %s release/momento.apk)
+          NOTES=$(git log -1 --pretty=%s)
+          jq -n --argjson code $((100 + GITHUB_RUN_NUMBER)) --arg name "2.0.${GITHUB_RUN_NUMBER}" \
+            --arg notes "$NOTES" --arg sha "$SHA" --argjson size "$SIZE" \
+            '{versionCode:$code, versionName:$name, notes:$notes, sha256:$sha, size:$size}' > release/update.json
+          cat release/update.json
       - uses: actions/upload-artifact@v4
         with:
-          name: momento-debug-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: momento-apk
+          path: release/momento.apk
       - if: github.ref == 'refs/heads/main'
         run: gh release delete apk-latest --yes --cleanup-tag || true
         env: { GH_TOKEN: "${{ github.token }}" }
       - if: github.ref == 'refs/heads/main'
-        run: gh release create apk-latest android/app/build/outputs/apk/debug/app-debug.apk --title "MOMENTO debug APK" --notes "Debug build" --target ${{ github.sha }}
+        run: gh release create apk-latest release/momento.apk release/update.json --title "MOMENTO latest" --notes "Signed release build. Use Settings > Check for updates inside the app." --target ${{ github.sha }}
         env: { GH_TOKEN: "${{ github.token }}" }

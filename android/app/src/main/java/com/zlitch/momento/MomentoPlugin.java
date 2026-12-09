@@ -50,6 +50,10 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.security.MessageDigest;
+import org.json.JSONObject;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -634,6 +638,136 @@ public class MomentoPlugin extends Plugin {
             deleteCall = null;
             call.reject("Could not move to trash", e);
         }
+    }
+
+    // ---- In-app updates ----
+
+    /** Fixed on purpose: JavaScript cannot point the updater anywhere else. */
+    private static final String UPDATE_BASE = "https://github.com/bvnpdash/Momento/releases/download/apk-latest/";
+
+    private HttpURLConnection open(String url) throws Exception {
+        HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
+        connection.setConnectTimeout(15000);
+        connection.setReadTimeout(30000);
+        connection.setInstanceFollowRedirects(true);
+        connection.setRequestProperty("User-Agent", "Momento-Updater");
+        return connection;
+    }
+
+    @PluginMethod
+    public void appVersion(PluginCall call) {
+        try {
+            android.content.pm.PackageInfo info = getContext().getPackageManager().getPackageInfo(getContext().getPackageName(), 0);
+            JSObject result = new JSObject();
+            result.put("versionName", info.versionName);
+            result.put("versionCode", Build.VERSION.SDK_INT >= 28 ? info.getLongVersionCode() : info.versionCode);
+            call.resolve(result);
+        } catch (Exception e) {
+            call.reject("Could not read the app version", e);
+        }
+    }
+
+    /** Reads update.json from the latest release and returns it unchanged. */
+    @PluginMethod
+    public void checkUpdate(PluginCall call) {
+        io.execute(() -> {
+            HttpURLConnection connection = null;
+            try {
+                connection = open(UPDATE_BASE + "update.json");
+                if (connection.getResponseCode() != 200) throw new java.io.IOException("HTTP " + connection.getResponseCode());
+                ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+                try (InputStream in = connection.getInputStream()) {
+                    byte[] buffer = new byte[4096];
+                    int n;
+                    while ((n = in.read(buffer)) > 0) {
+                        bytes.write(buffer, 0, n);
+                        if (bytes.size() > 100_000) throw new java.io.IOException("Unexpected response");
+                    }
+                }
+                JSONObject json = new JSONObject(bytes.toString("UTF-8"));
+                JSObject result = new JSObject();
+                result.put("versionCode", json.getLong("versionCode"));
+                result.put("versionName", json.optString("versionName", ""));
+                result.put("notes", json.optString("notes", ""));
+                result.put("sha256", json.optString("sha256", ""));
+                result.put("size", json.optLong("size", 0));
+                call.resolve(result);
+            } catch (Exception e) {
+                call.reject("Could not check for updates", e);
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        });
+    }
+
+    /** Downloads the release APK, checks its SHA-256 and hands it to Android's installer. Android also refuses it unless it is signed with the installed app's key. */
+    @PluginMethod
+    public void installUpdate(PluginCall call) {
+        String expected = call.getString("sha256", "").toLowerCase();
+        if (expected.length() != 64) {
+            call.reject("Missing checksum");
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= 26 && !getContext().getPackageManager().canRequestPackageInstalls()) {
+            Intent settings = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getContext().getPackageName()));
+            settings.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(settings);
+            JSObject result = new JSObject();
+            result.put("started", false);
+            result.put("needsPermission", true);
+            call.resolve(result);
+            return;
+        }
+        io.execute(() -> {
+            HttpURLConnection connection = null;
+            File dir = new File(getContext().getCacheDir(), "updates");
+            File apk = new File(dir, "momento-update.apk");
+            File partial = new File(dir, "momento-update.apk.part");
+            try {
+                dir.mkdirs();
+                connection = open(UPDATE_BASE + "momento.apk");
+                if (connection.getResponseCode() != 200) throw new java.io.IOException("HTTP " + connection.getResponseCode());
+                long total = connection.getContentLengthLong();
+                MessageDigest digest = MessageDigest.getInstance("SHA-256");
+                long done = 0;
+                int lastPercent = -1;
+                try (InputStream in = connection.getInputStream(); FileOutputStream out = new FileOutputStream(partial)) {
+                    byte[] buffer = new byte[64 * 1024];
+                    int n;
+                    while ((n = in.read(buffer)) > 0) {
+                        out.write(buffer, 0, n);
+                        digest.update(buffer, 0, n);
+                        done += n;
+                        int percent = total > 0 ? (int) (done * 100 / total) : -1;
+                        if (percent != lastPercent) {
+                            lastPercent = percent;
+                            JSObject progress = new JSObject();
+                            progress.put("percent", percent);
+                            notifyListeners("updateProgress", progress);
+                        }
+                    }
+                }
+                StringBuilder hex = new StringBuilder();
+                for (byte b : digest.digest()) hex.append(String.format("%02x", b));
+                if (!hex.toString().equals(expected)) throw new java.io.IOException("Checksum mismatch");
+                if (apk.exists()) apk.delete();
+                if (!partial.renameTo(apk)) throw new java.io.IOException("Could not save the update");
+                Uri uri = androidx.core.content.FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", apk);
+                Intent install = new Intent(Intent.ACTION_VIEW);
+                install.setDataAndType(uri, "application/vnd.android.package-archive");
+                install.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                getContext().startActivity(install);
+                JSObject result = new JSObject();
+                result.put("started", true);
+                result.put("needsPermission", false);
+                call.resolve(result);
+            } catch (Exception e) {
+                partial.delete();
+                call.reject("Could not download the update", e);
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        });
     }
 
     /** Changes whenever the media library does. Empty where Android cannot say. */

@@ -1,6 +1,8 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core'
 import type { Access, Exif, MediaItem } from './types'
 
+export type UpdateInfo = { versionCode: number; versionName: string; notes: string; sha256: string; size: number }
+
 /** The native side: android/app/src/main/java/com/zlitch/momento/MomentoPlugin.java */
 export interface Native {
   access(): Promise<{ access: Access }>
@@ -26,7 +28,11 @@ export interface Native {
   details(o: { uri: string }): Promise<Exif>
   exportBackup(o: { text: string; name: string }): Promise<{ done: boolean }>
   importBackup(): Promise<{ text: string }>
+  appVersion(): Promise<{ versionName: string; versionCode: number }>
+  checkUpdate(): Promise<UpdateInfo>
+  installUpdate(o: { sha256: string }): Promise<{ started: boolean; needsPermission: boolean }>
   addListener(event: 'mediaChanged', fn: () => void): Promise<PluginListenerHandle>
+  addListener(event: 'updateProgress', fn: (e: { percent: number }) => void): Promise<PluginListenerHandle>
 }
 
 const plugin = registerPlugin<Native>('Momento')
