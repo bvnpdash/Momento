@@ -1,7 +1,11 @@
 import { App as Native } from '@capacitor/app'
 import { SystemBars, SystemBarsStyle } from '@capacitor/core'
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { GlassBadge, GlassButton, GlassButtonGroup, GlassButtonGroupItem, GlassCard, GlassTabs } from '@/components/liquid-glass'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { GlassTabs } from '@/components/liquid-glass'
+import { Glass, GlassKey } from '@/glass/Glass'
+import { FloatingNav } from '@/glass/Nav'
+import { Ambient } from '@/glass/Ambient'
+import { anchorOf, GlassMenu, type Anchor } from '@/glass/Menu'
 import { Checkbox } from '@/components/liquid-glass/controls/Checkbox'
 import { GlassToaster } from '@/components/liquid-glass/glass-toast'
 import { isDevice, native } from '@/lib/bridge'
@@ -25,7 +29,10 @@ import { autoCheck } from '@/lib/update'
 
 type Tab = 'photos' | 'albums' | 'favourites' | 'search'
 type Overlay = { type: 'album'; ref: AlbumRef } | { type: 'settings' } | { type: 'trash' } | { type: 'hidden' } | { type: 'cleanup' } | null
-type Viewing = { ids: string[]; start: string; from?: DOMRect; context: ViewerContext } | null
+type Viewing = { key: number; ids: string[]; start: string; from?: DOMRect; context: ViewerContext } | null
+
+// Each opening gets its own viewer, so one that is still closing can never close the next.
+let opened = 0
 
 function useTheme() {
   const theme = useStore((s) => s.meta.settings.theme)
@@ -56,8 +63,8 @@ function Permission() {
   if (access === 'unsupported') return <Empty icon={<I.Photos />} title="Open MOMENTO on Android" text="Your photo library is read through Android, which a web browser cannot do." />
   return (
     <Empty icon={<I.Lock />} title={access === 'denied' ? 'Photo access is off' : 'See your moments'} text={access === 'denied' ? 'Allow photos and videos in Android settings to show your library.' : 'MOMENTO shows the photos and videos on this device. Nothing leaves it.'}>
-      <GlassButton material="tinted" size="lg" className="bg-fg text-bg" onClick={ask}>Allow access</GlassButton>
-      {access === 'denied' && <GlassButton onClick={() => native.openAppSettings()}>Open settings</GlassButton>}
+      <GlassKey className="key-solid" onClick={ask}>Allow access</GlassKey>
+      {access === 'denied' && <GlassKey onClick={() => native.openAppSettings()}>Open settings</GlassKey>}
     </Empty>
   )
 }
@@ -90,6 +97,9 @@ export function App() {
   }, [ready])
   const [cleanKind, setCleanKind] = useState<CleanupKind>('videos')
   const [removing, setRemoving] = useState(false)
+  const [viewMenu, setViewMenu] = useState<Anchor | null>(null)
+  const [place, setPlace] = useState({ label: '', scrolled: false })
+  const onPosition = useCallback((label: string, scrolled: boolean) => setPlace((p) => (p.label === label && p.scrolled === scrolled ? p : { label, scrolled })), [])
   const [erasing, setErasing] = useState<MediaItem[] | null>(null)
   const [lock, setLock] = useState<{ mode: LockMode; then: () => void } | null>(null)
   const selection = useMemo<Selection>(() => ({ ids, set: setIds }), [ids])
@@ -114,7 +124,7 @@ export function App() {
   const missing = meta.trash.filter((t) => !items.some((i) => i.id === t.id))
 
   const show = (next: Overlay) => { clear(); setOverlay(next) }
-  const open = (list: MediaItem[], context: ViewerContext = {}) => (item: MediaItem, from: DOMRect) => setViewing({ ids: list.map((i) => i.id), start: item.id, from, context })
+  const open = (list: MediaItem[], context: ViewerContext = {}) => (item: MediaItem, from: DOMRect) => setViewing({ key: ++opened, ids: list.map((i) => i.id), start: item.id, from, context })
 
   // The viewer follows live lists, so deleting or unfavouriting moves it on.
   const viewList = useMemo(() => {
@@ -154,28 +164,45 @@ export function App() {
   const current = overlay?.type === 'cleanup' ? cleanup : overlay?.type === 'album' ? albumItems : overlay?.type === 'hidden' ? hidden : overlay?.type === 'trash' ? trashed : tab === 'favourites' ? favourites : library
   const selected = current.filter((i) => ids.has(i.id))
 
-  const skeleton = <div className="grid grid-cols-3 gap-0.5" aria-label="Loading" role="status">{Array.from({ length: 18 }, (_, i) => <div key={i} className="skeleton aspect-square rounded bg-surface" />)}</div>
+  const skeleton = <div className="grid grid-cols-3 gap-0.5" aria-label="Loading" role="status">{Array.from({ length: 18 }, (_, i) => <div key={i} className="skeleton-glass aspect-square rounded-[10px]" />)}</div>
 
-  const home = (
-    <div className="px-4 pt-[calc(var(--top)+8px)]">
-      <div className="flex items-center gap-2">
-        <span className="wordmark text-[15px]">MOMENTO</span>
-        {readable && <span className="text-xs text-muted">{library.length.toLocaleString()}{loading ? '…' : ''}</span>}
-        <div className="ml-auto flex gap-2">
+  // Floats over the grid: the wordmark and actions stay, and the date on screen joins them on scroll.
+  const homeBar = (
+    <>
+      <div aria-hidden className={`edge-top transition-opacity duration-300 ${place.scrolled ? '' : 'opacity-0'}`} />
+      <header className="pointer-events-none absolute inset-x-0 top-0 flex items-center gap-2 px-3 pt-[calc(var(--top)+8px)] [&>*]:pointer-events-auto">
+        <Glass material="crystal" className="flex min-h-12 items-center rounded-full px-5"><span className={`wordmark text-[14px] ${place.scrolled && place.label ? 'tracking-[0.18em]!' : ''}`}>MOMENTO</span></Glass>
+        {place.scrolled && place.label && <Glass material="crystal" className="chip-in flex min-h-10 min-w-0 items-center rounded-full px-4 text-[13px] font-semibold whitespace-nowrap"><span className="truncate">{place.label}</span></Glass>}
+        <div className="!pointer-events-none ml-auto flex gap-2 [&>*]:pointer-events-auto">
+          {readable && <GlassKey round label="View options" aria-haspopup="menu" onClick={(e) => setViewMenu(anchorOf(e))}><I.Layout /></GlassKey>}
           <IconButton label="Search" onClick={() => setTab('search')}><I.Search /></IconButton>
         </div>
-      </div>
-      <h1 className="title mt-5 pb-1">Photos</h1>
+      </header>
+    </>
+  )
+  const settings = meta.settings
+  const setSettings = (patch: Partial<typeof settings>) => update((m) => ({ settings: { ...m.settings, ...patch } }))
+
+  const home = (
+    <div className="px-4 pt-[calc(var(--top)+68px)]">
+      <h1 className="title mt-2">Photos</h1>
+      {readable && <p className="mt-1 text-[13px] text-muted">{new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })} · {library.length.toLocaleString()}{loading ? '…' : ''} {library.length === 1 ? 'moment' : 'moments'}</p>}
       {readable && memories.length > 0 && (
-        <section aria-label="On this day" className="mt-3 pb-2">
+        <section aria-label="On this day" className="mt-5">
           <h2 className="text-[13px] font-semibold tracking-wide">On this day</h2>
-          <div className="scroller -mx-4 mt-2 flex gap-2 overflow-x-auto px-4">
-            {memories.slice(0, 20).map((i) => (
-              <button key={i.id} aria-label={`${new Date(i.date).getFullYear()} ${i.name}`} className="relative size-24 shrink-0 overflow-hidden rounded-xl" onClick={(e) => open(memories)(i, e.currentTarget.getBoundingClientRect())}>
-                <Thumb item={i} />
-                <span className="absolute bottom-1 left-2 text-[11px] font-semibold text-white [text-shadow:0_0_4px_#000]">{new Date(i.date).getFullYear()}</span>
-              </button>
-            ))}
+          <div className="scroller -mx-4 flex snap-x scroll-px-4 gap-3 overflow-x-auto px-4 py-2">
+            {memories.slice(0, 20).map((i) => {
+              const years = new Date().getFullYear() - new Date(i.date).getFullYear()
+              return (
+                <button key={i.id} data-press="" aria-label={`${new Date(i.date).getFullYear()} ${i.name}`} className="cover relative h-52 w-40 shrink-0 snap-start overflow-hidden rounded-[26px] [translate:var(--dx,0)_var(--dy,0)] transition-[scale,translate] duration-(--time-tap) ease-(--spring-tap)" onClick={(e) => open(memories)(i, e.currentTarget.getBoundingClientRect())}>
+                  <Thumb item={i} />
+                  <Glass material="smoked" className="!absolute inset-x-2 bottom-2 rounded-[20px] px-3 py-2 text-left">
+                    <span className="block text-[15px] leading-tight font-semibold">{new Date(i.date).getFullYear()}</span>
+                    <span className="block text-[11px] text-muted">{years === 1 ? '1 year ago' : `${years} years ago`}</span>
+                  </Glass>
+                </button>
+              )
+            })}
           </div>
         </section>
       )}
@@ -185,71 +212,79 @@ export function App() {
   )
 
   const favHeader = (
-    <div className="px-4 pt-[calc(var(--top)+16px)]">
+    <div className="px-4 pt-[calc(var(--top)+24px)] pb-2">
       <h1 className="title">Favourites</h1>
-      {favourites.length > 0 && <div className="mt-2"><GlassBadge>{`${favourites.length} favourite${favourites.length === 1 ? '' : 's'}`}</GlassBadge></div>}
+      {favourites.length > 0 && <div className="mt-2"><span className="count">{`${favourites.length} favourite${favourites.length === 1 ? '' : 's'}`}</span></div>}
       <GlassTabs aria-label="Sort favourites" className="mt-3" value={meta.settings.favSort} onValueChange={(favSort) => update((m) => ({ settings: { ...m.settings, favSort } }))} options={[{ value: 'newest', label: 'Newest' }, { value: 'oldest', label: 'Oldest' }]} />
       {!favourites.length && <Empty icon={<I.Heart />} title="No favourites yet" text="Tap the heart on a photo to keep it here." />}
     </div>
   )
 
+  const tool = (label: string, icon: ReactNode, run: () => void, short = label) => (
+    <button type="button" data-press="" aria-label={label} className="tool" onClick={run}>{icon}<span aria-hidden>{short}</span></button>
+  )
   const toolbar = ids.size > 0 && (
-    <div className="selection fixed inset-x-0 bottom-[calc(var(--bottom)+12px)] z-30 flex flex-col items-center gap-2">
-      <span role="status" className="rounded-full bg-raised px-3 py-1 text-xs font-semibold shadow">{ids.size} selected</span>
-      <GlassButtonGroup aria-label="Selection actions" size="lg">
-        <GlassButtonGroupItem aria-label="Cancel selection" onClick={clear}><I.Close /></GlassButtonGroupItem>
+    <div className="selection pointer-events-none fixed inset-x-0 bottom-[calc(var(--bottom)+12px)] z-30 flex flex-col items-center gap-2 px-2">
+      <Glass material="crystal" role="status" className="chip-in rounded-full px-4 py-1.5 text-xs font-semibold">{ids.size} selected</Glass>
+      <Glass material="adaptive" role="toolbar" aria-label="Selection actions" className="bar-in pointer-events-auto flex max-w-full justify-center rounded-full p-1.5">
+        {tool('Cancel selection', <I.Close />, clear, 'Cancel')}
         {overlay?.type === 'trash' ? (
           <>
-            <GlassButtonGroupItem onClick={() => { restoreItems(selected); clear(); say('Restored') }}>Restore</GlassButtonGroupItem>
-            <GlassButtonGroupItem aria-label="Delete permanently" onClick={() => setErasing(selected)}><I.Trash /></GlassButtonGroupItem>
+            {tool('Restore', <I.Rotate />, () => { restoreItems(selected); clear(); say('Restored') })}
+            {tool('Delete permanently', <I.Trash />, () => setErasing(selected), 'Delete')}
           </>
         ) : (
           <>
-            <GlassButtonGroupItem aria-label="Share" onClick={() => shareItems(selected)}><I.Share /></GlassButtonGroupItem>
-            <GlassButtonGroupItem aria-label="Favourite" onClick={() => { const on = !selected.every((i) => meta.favourites.includes(i.id)); tap(); setFavourite([...ids], on); clear() }}><I.Heart /></GlassButtonGroupItem>
-            <GlassButtonGroupItem aria-label="Add to album" onClick={() => setPicking(true)}><I.AddTo /></GlassButtonGroupItem>
-            {overlay?.type === 'hidden'
-              ? <GlassButtonGroupItem onClick={() => { setHidden([...ids], false); clear(); say('Unhidden') }}>Unhide</GlassButtonGroupItem>
-              : <GlassButtonGroupItem aria-label="Hide" onClick={() => hide(selected)}><I.EyeOff /></GlassButtonGroupItem>}
-            {album && <GlassButtonGroupItem onClick={() => { removeFromAlbum(album.id, [...ids]); clear() }}>Remove</GlassButtonGroupItem>}
-            <GlassButtonGroupItem aria-label="Delete" onClick={() => { if (overlay?.type === 'hidden') setErasing(selected); else { moveToTrash(selected); clear() } }}><I.Trash /></GlassButtonGroupItem>
+            {tool('Share', <I.Share />, () => shareItems(selected))}
+            {tool('Favourite', <I.Heart />, () => { const on = !selected.every((i) => meta.favourites.includes(i.id)); tap(); setFavourite([...ids], on); clear() }, 'Like')}
+            {tool('Add to album', <I.AddTo />, () => setPicking(true), 'Album')}
+            {overlay?.type === 'hidden' ? tool('Unhide', <I.EyeOff />, () => { setHidden([...ids], false); clear(); say('Unhidden') }) : tool('Hide', <I.EyeOff />, () => hide(selected))}
+            {album && tool('Remove', <I.Albums />, () => { removeFromAlbum(album.id, [...ids]); clear() })}
+            {tool('Delete', <I.Trash />, () => { if (overlay?.type === 'hidden') setErasing(selected); else { moveToTrash(selected); clear() } })}
           </>
         )}
-      </GlassButtonGroup>
+      </Glass>
     </div>
   )
 
   return (
-    <main className="h-full">
+    <main className="isolate h-full">
+      <Ambient item={photos[0]} />
       {/* Stays mounted under pages, so coming back keeps the scroll position. */}
       {(
-        <div key={tab} inert={Boolean(overlay)} aria-hidden={Boolean(overlay)} className={`screen h-full ${overlay ? 'invisible' : ''}`}>
+        <div key={tab} inert={Boolean(overlay)} aria-hidden={Boolean(overlay)} className={`screen relative h-full ${overlay ? 'invisible' : ''}`}>
           {!readable && tab !== 'albums' ? <>{home}<Permission /></>
-            : tab === 'photos' ? <Grid items={photos} selection={selection} onOpen={open(photos)} header={<>{home}{!photos.length && (loading ? skeleton : <Empty icon={<I.Photos />} title="No photos yet" text="Pictures and videos on this device will appear here." />)}</>} />
+            : tab === 'photos' ? <Grid items={photos} selection={selection} onOpen={open(photos)} onPosition={onPosition} header={<>{home}{!photos.length && (loading ? skeleton : <Empty icon={<I.Photos />} title="No photos yet" text="Pictures and videos on this device will appear here." />)}</>} />
             : tab === 'albums' ? <AlbumsScreen library={library} onOpen={(ref) => show({ type: 'album', ref })} onTrash={() => show({ type: 'trash' })} onHidden={openHidden} onCleanup={() => show({ type: 'cleanup' })} />
             : tab === 'favourites' ? <Grid items={favourites} selection={selection} onOpen={open(favourites)} header={favHeader} />
             : <SearchScreen onBack={() => setTab('photos')} library={library} selection={selection} query={query} setQuery={setQuery} onOpen={(list, item, from) => open(list)(item, from)} />}
+          {(tab === 'photos' || (!readable && tab !== 'albums')) && homeBar}
         </div>
       )}
 
       {!overlay && tab !== 'search' && ids.size === 0 && (
-        <nav aria-label="Main" className="fixed bottom-[calc(var(--bottom)+10px)] left-1/2 z-10 -translate-x-1/2">
-          <GlassCard live={false} className="nav-card !rounded-full !p-0">
-            <GlassTabs aria-label="Sections" size="lg" className="!bg-transparent" value={tab} onValueChange={(t) => { tap(); if (t === 'settings') show({ type: 'settings' }); else setTab(t) }}
-              options={([['photos', 'Photos', I.Photos], ['albums', 'Albums', I.Albums], ['favourites', 'Favourites', I.Heart], ['settings', 'Settings', I.Gear]] as const).map(([value, name, Icon]) => ({ value, label: <span className="flex flex-col items-center gap-px text-[10px] leading-3 [&_svg]:size-[18px]"><Icon />{name}</span> }))} />
-          </GlassCard>
-        </nav>
+        <FloatingNav value={tab} onChange={(t: Tab | 'settings') => { if (t === 'settings') show({ type: 'settings' }); else setTab(t) }}
+          items={[{ value: 'photos', label: 'Photos', icon: <I.Photos /> }, { value: 'albums', label: 'Albums', icon: <I.Albums /> }, { value: 'favourites', label: 'Favourites', icon: <I.Heart /> }, { value: 'settings', label: 'Settings', icon: <I.Gear /> }]} />
+      )}
+      {viewMenu && (
+        <GlassMenu label="View options" anchor={viewMenu} onClose={() => setViewMenu(null)} items={[
+          { label: 'Newest first', checked: settings.sort === 'newest', run: () => setSettings({ sort: 'newest' }) },
+          { label: 'Oldest first', checked: settings.sort === 'oldest', run: () => setSettings({ sort: 'oldest' }) },
+          { label: 'Large tiles', checked: settings.columns === 2, run: () => setSettings({ columns: 2 }) },
+          { label: 'Comfortable', checked: settings.columns === 3, run: () => setSettings({ columns: 3 }) },
+          { label: 'Compact', checked: settings.columns === 5, run: () => setSettings({ columns: 5 }) },
+        ]} />
       )}
 
       {overlay?.type === 'settings' && <SettingsScreen onBack={() => setOverlay(null)} onChangePin={() => setLock({ mode: 'change', then: () => say('PIN saved') })} />}
 
       {overlay?.type === 'album' && (
         <Page title={albumName} onBack={() => (ids.size ? clear() : setOverlay(null))} actions={album && (
-          <GlassButtonGroup aria-label="Album actions" size="lg">
-            <GlassButtonGroupItem aria-label="Add photos" onClick={() => setAdding(true)}><I.Plus /></GlassButtonGroupItem>
-            <GlassButtonGroupItem aria-label="Rename album" onClick={() => setRenaming(true)}><I.Pencil /></GlassButtonGroupItem>
-            <GlassButtonGroupItem aria-label="Delete album" onClick={() => setRemoving(true)}><I.Trash /></GlassButtonGroupItem>
-          </GlassButtonGroup>
+          <>
+            <IconButton label="Add photos" onClick={() => setAdding(true)}><I.Plus /></IconButton>
+            <IconButton label="Rename album" onClick={() => setRenaming(true)}><I.Pencil /></IconButton>
+            <IconButton label="Delete album" onClick={() => setRemoving(true)}><I.Trash /></IconButton>
+          </>
         )}>
           <Grid items={albumItems} selection={selection} onOpen={open(albumItems, { album: album?.id })} header={albumItems.length ? undefined : <Empty icon={<I.Albums />} title="Nothing here yet" text={album ? 'Use + to add photos to this album.' : 'Matching items will appear here.'} />} />
         </Page>
@@ -260,16 +295,16 @@ export function App() {
           <Grid grouping={false} items={trashed} selection={selection} onOpen={open(trashed, { trash: true })} header={
             <div className="px-4 pb-3">
               <p className="text-xs text-muted">Deleted items wait here for 30 days. On Android 11 and newer this is Android’s own trash and Android removes them when time is up. On older versions this is MOMENTO’s list and the files stay visible to other apps until you delete them permanently. Long-press to restore.</p>
-              {trashed.length > 0 && <div className="mt-2"><GlassBadge>{`Kept 30 days · fewest left ${Math.min(...trashed.map((i) => leftBy.get(i.id) ?? 30))}`}</GlassBadge></div>}
+              {trashed.length > 0 && <div className="mt-2"><span className="count">{`Kept 30 days · fewest left ${Math.min(...trashed.map((i) => leftBy.get(i.id) ?? 30))}`}</span></div>}
               {expired.length > 0 && (
-                <div className="mt-3 rounded-xl bg-surface p-3 text-xs">
+                <div className="mt-3 panel p-4 text-xs">
                   {expired.length} item{expired.length === 1 ? ' has' : 's have'} been here over 30 days.
                   <button className="ml-2 min-h-11 underline" onClick={() => setErasing(expired)}>Delete them permanently</button>
                 </div>
               )}
               {!trashed.length && <Empty icon={<I.Trash />} title="Nothing recently deleted" text="Items you delete in MOMENTO wait here." />}
               {missing.length > 0 && (
-                <div className="mt-3 rounded-xl bg-surface p-3 text-xs">
+                <div className="mt-3 panel p-4 text-xs">
                   {missing.length} item{missing.length === 1 ? ' is' : 's are'} no longer {access === 'partial' ? 'accessible to MOMENTO' : 'on this device and can’t be restored'}.
                   {access === 'full' && !loading && <button className="ml-2 min-h-11 underline" onClick={() => update((m) => ({ trash: m.trash.filter((t) => !missing.includes(t)) }))}>Clear from list</button>}
                 </div>
@@ -283,10 +318,10 @@ export function App() {
         <Page title="Free up space" onBack={() => (ids.size ? clear() : setOverlay(null))}>
           <Grid grouping={false} items={cleanup} selection={selection} onOpen={open(cleanup)} header={
             <div className="px-4 pb-3">
-              <GlassTabs aria-label="What to review" className="w-full justify-between" value={cleanKind} onValueChange={(k) => { clear(); setCleanKind(k) }}
+              <GlassTabs aria-label="What to review" className="panel w-full justify-between !rounded-full" value={cleanKind} onValueChange={(k) => { clear(); setCleanKind(k) }}
                 options={[{ value: 'videos', label: 'Big videos' }, { value: 'screenshots', label: 'Old screenshots' }, { value: 'duplicates', label: 'Duplicates' }]} />
               <p className="mt-2 text-xs text-muted">{cleanKind === 'videos' ? 'Videos of 50 MB or more, largest first.' : cleanKind === 'screenshots' ? 'Screenshots older than 30 days.' : 'Files with the same size and dimensions. Open each to check before deleting.'} Long-press to select; deleting moves them to Recently Deleted.</p>
-              {cleanup.length > 0 && <div className="mt-2"><GlassBadge>{`${cleanup.length} items · ${formatSize(cleanup.reduce((n, i) => n + i.size, 0))}`}</GlassBadge></div>}
+              {cleanup.length > 0 && <div className="mt-2"><span className="count">{`${cleanup.length} items · ${formatSize(cleanup.reduce((n, i) => n + i.size, 0))}`}</span></div>}
               {!cleanup.length && <Empty icon={<I.Storage />} title="Nothing to review" text="Nothing here matches right now." />}
             </div>
           } />
@@ -302,7 +337,7 @@ export function App() {
       )}
 
       {adding && album && <PhotoPicker items={photos.filter((i) => !album.items.includes(i.id))} onClose={() => setAdding(false)} onAdd={(list) => { editAlbum(album.id, { items: [...album.items, ...list] }); setAdding(false) }} />}
-      {viewing && viewList.length > 0 && <Viewer list={viewList} start={viewing.start} from={viewing.from} context={viewing.context} onClose={() => setViewing(null)} onHide={hide} />}
+      {viewing && viewList.length > 0 && <Viewer key={viewing.key} list={viewList} start={viewing.start} from={viewing.from} context={viewing.context} onClose={() => setViewing((v) => (v?.key === viewing.key ? null : v))} onHide={hide} />}
       {toolbar}
       {picking && <AlbumPicker ids={[...ids]} onClose={(done) => { setPicking(false); if (done) clear() }} />}
       <Prompt open={renaming} title="Rename Album" label="Album name" action="Rename" initial={album?.name} onClose={() => setRenaming(false)} onSubmit={(name) => { if (album) editAlbum(album.id, { name }); setRenaming(false) }} />
@@ -318,7 +353,7 @@ function PhotoPicker({ items, onAdd, onClose }: { items: MediaItem[]; onAdd: (id
   const [chosen, setChosen] = useState<Set<string>>(new Set())
   const [all, setAll] = useState(false)
   return (
-    <Page title="Add photos" onBack={onClose} actions={<GlassButton size="lg" disabled={!chosen.size} onClick={() => onAdd([...chosen])}>Add {chosen.size || ''}</GlassButton>}>
+    <Page title="Add photos" onBack={onClose} actions={<GlassKey disabled={!chosen.size} onClick={() => onAdd([...chosen])}>Add {chosen.size || ''}</GlassKey>}>
       <Grid items={items} selection={{ ids: chosen, set: setChosen }}
         onOpen={(item) => setChosen(new Set([item.id]))}
         header={<div className="px-4 py-2">{items.length ? <Checkbox label="Select all" checked={all} onChange={(on) => { setAll(on); setChosen(new Set(on ? items.map((i) => i.id) : [])) }} /> : <Empty icon={<I.Photos />} title="Nothing to add" text="Every item is already in this album." />}</div>} />

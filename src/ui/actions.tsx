@@ -48,13 +48,13 @@ export async function deleteForever(items: MediaItem[]) {
   }
 }
 
-export function AlbumPicker({ ids, from, onClose }: { ids: string[]; from?: string; onClose: (done: boolean) => void }) {
+export function AlbumPicker({ ids, from, dark, onClose }: { ids: string[]; from?: string; dark?: boolean; onClose: (done: boolean) => void }) {
   const albums = useStore((s) => s.meta.albums)
   const [creating, setCreating] = useState(false)
   const done = (name: string) => { say(`${from ? 'Moved' : 'Added'} to ${name}`); onClose(true) }
   return (
     <>
-      <Sheet title={from ? 'Move to album' : 'Add to album'} onClose={() => onClose(false)}>
+      <Sheet dark={dark} title={from ? 'Move to album' : 'Add to album'} onClose={() => onClose(false)}>
         <button className="row gap-3" onClick={() => setCreating(true)}><Plus /> New album</button>
         {albums.filter((a) => a.id !== from).map((a) => (
           <button key={a.id} className="row justify-between" onClick={() => { addToAlbum(a.id, ids, from); done(a.name) }}>

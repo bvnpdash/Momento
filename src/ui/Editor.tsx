@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
-import { GlassButton } from '@/components/liquid-glass'
+import { RangeSlider } from '@/components/liquid-glass/controls/RangeSlider'
+import { Glass, GlassKey } from '@/glass/Glass'
 import { fileUrl, native } from '@/lib/bridge'
 import { useBack } from '@/lib/back'
 import { refresh } from '@/lib/store'
 import type { MediaItem } from '@/lib/types'
 import { say } from './actions'
-import { IconButton } from './common'
-import { Back, Flip, Rotate } from './icons'
+import { Back, Compare, Contrast, Crop, Drop, Flip, Rotate, Sliders, Sun, Wand, Warmth } from './icons'
+import { useThumb } from './Thumb'
 
 type Edit = { turns: number; flip: boolean; aspect: number; brightness: number; contrast: number; saturation: number; warmth: number; look: string }
 const START: Edit = { turns: 0, flip: false, aspect: 0, brightness: 0, contrast: 0, saturation: 0, warmth: 0, look: 'none' }
@@ -43,8 +44,12 @@ function draw(canvas: HTMLCanvasElement, img: HTMLImageElement, e: Edit, maxSide
 }
 
 const Chip = ({ on, children, ...p }: { on?: boolean; children: React.ReactNode } & React.ButtonHTMLAttributes<HTMLButtonElement>) => (
-  <button {...p} aria-pressed={on} className={`min-h-11 shrink-0 rounded-full px-4 text-sm font-medium ${on ? 'bg-white text-black' : 'bg-white/15 text-white'}`}>{children}</button>
+  <button type="button" data-press="" {...p} aria-pressed={on} className={`flex min-h-11 shrink-0 items-center gap-1.5 rounded-full px-4 text-sm font-medium transition-[background-color,color,scale] duration-(--time-tap) ease-(--spring-tap) ${on ? 'bg-white text-black' : 'bg-white/12 text-white shadow-[inset_1px_1px_0_-.4px_rgb(255_255_255/.35)]'}`}>{children}</button>
 )
+
+type Key = 'brightness' | 'contrast' | 'saturation' | 'warmth'
+const TOOLS: [Key, string, () => React.ReactNode][] = [['brightness', 'Brightness', () => <Sun />], ['contrast', 'Contrast', () => <Contrast />], ['saturation', 'Saturation', () => <Drop />], ['warmth', 'Warmth', () => <Warmth />]]
+const TABS = [['crop', 'Crop', () => <Crop />], ['adjust', 'Adjust', () => <Sliders />], ['looks', 'Looks', () => <Wand />]] as const
 
 /** Edits a copy: the original file is never touched. */
 export default function Editor({ item, onClose }: { item: MediaItem; onClose: () => void }) {
@@ -55,6 +60,9 @@ export default function Editor({ item, onClose }: { item: MediaItem; onClose: ()
   const [failed, setFailed] = useState(false)
   const [saving, setSaving] = useState(false)
   const canvas = useRef<HTMLCanvasElement>(null)
+  const [tool, setTool] = useState<Key>('brightness')
+  const [comparing, setComparing] = useState(false)
+  const thumb = useThumb(item)
   const set = (patch: Partial<Edit>) => setEdit((e) => ({ ...e, ...patch }))
   const changed = JSON.stringify(edit) !== JSON.stringify(START)
 
@@ -73,9 +81,11 @@ export default function Editor({ item, onClose }: { item: MediaItem; onClose: ()
 
   useEffect(() => {
     if (!img || !canvas.current) return
-    const id = requestAnimationFrame(() => draw(canvas.current!, img, edit, 1400))
+    // Comparing keeps the crop and rotation, so only the look changes under the finger.
+    const shown = comparing ? { ...START, turns: edit.turns, flip: edit.flip, aspect: edit.aspect } : edit
+    const id = requestAnimationFrame(() => draw(canvas.current!, img, shown, 1400))
     return () => cancelAnimationFrame(id)
-  }, [img, edit])
+  }, [img, edit, comparing])
 
   const save = async () => {
     if (!img || saving) return
@@ -95,48 +105,78 @@ export default function Editor({ item, onClose }: { item: MediaItem; onClose: ()
     }
   }
 
-  const slider = (label: string, key: 'brightness' | 'contrast' | 'saturation' | 'warmth') => (
-    <label className="flex items-center gap-3 text-sm">
-      <span className="w-24 shrink-0">{label}</span>
-      <input type="range" min={-100} max={100} value={edit[key]} onChange={(e) => set({ [key]: Number(e.target.value) })} className="h-11 min-w-0 flex-1 accent-white" aria-label={label} />
-      <span className="w-9 text-right text-xs tabular-nums text-white/70">{edit[key]}</span>
-    </label>
-  )
+  const active = TOOLS.find((t) => t[0] === tool)!
+  const at = TABS.findIndex((t) => t[0] === tab)
 
   return (
-    <div role="dialog" aria-modal aria-label="Edit photo" data-theme="dark" className="fixed inset-0 z-50 flex flex-col bg-black text-white">
-      <header className="flex items-center gap-3 px-3 pt-[calc(var(--top)+8px)] pb-2">
-        <IconButton label="Close editor" onClick={onClose}><Back /></IconButton>
-        <h1 className="flex-1 text-lg font-semibold">Edit</h1>
-        {changed && <button className="min-h-11 px-3 text-sm text-white/70" onClick={() => setEdit(START)}>Reset</button>}
-        <GlassButton size="lg" disabled={!img || !changed || saving} onClick={save}>{saving ? 'Saving…' : 'Save copy'}</GlassButton>
+    <div role="dialog" aria-modal aria-label="Edit photo" data-theme="dark" className="screen fixed inset-0 z-50 flex flex-col bg-black text-white">
+      <header className="flex items-center gap-2 px-3 pt-[calc(var(--top)+8px)] pb-2">
+        <GlassKey label="Close editor" round onClick={onClose}><Back /></GlassKey>
+        <h1 className="flex-1 truncate pl-1 text-lg font-semibold">Edit</h1>
+        {changed && <GlassKey className="chip-in !px-4" onClick={() => setEdit(START)}>Reset</GlassKey>}
+        <GlassKey className="key-solid" disabled={!img || !changed || saving} onClick={save}>{saving ? 'Saving…' : 'Save copy'}</GlassKey>
       </header>
-      <div className="grid min-h-0 flex-1 place-items-center p-3">
+      <div className="relative grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] place-items-center p-3">
         {failed ? <p className="text-sm text-white/70">This photo can’t be edited.</p>
-          : img ? <canvas ref={canvas} aria-label="Preview" className="max-h-full max-w-full object-contain" />
-          : <div className="skeleton size-40 rounded-xl bg-white/10" role="status" aria-label="Loading" />}
+          : img ? <canvas ref={canvas} aria-label="Preview" className="max-h-full max-w-full rounded-2xl object-contain" />
+          : <div className="skeleton-glass size-40 rounded-[32px]" role="status" aria-label="Loading" />}
+        {comparing && <Glass material="crystal" className="chip-in !absolute top-5 rounded-full px-4 py-1.5 text-xs font-semibold">Before</Glass>}
+        {changed && (
+          <div className="absolute right-4 bottom-4">
+            <GlassKey material="refract" round label="Hold to compare with the original" aria-pressed={comparing} className="chip-in touch-none"
+              onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); setComparing(true) }} onPointerUp={() => setComparing(false)} onPointerCancel={() => setComparing(false)}
+              onKeyDown={(e) => { if (e.key === ' ' || e.key === 'Enter') setComparing(true) }} onKeyUp={() => setComparing(false)} onContextMenu={(e) => e.preventDefault()}><Compare /></GlassKey>
+          </div>
+        )}
       </div>
-      <div className="px-3 pb-[calc(var(--bottom)+12px)]">
-        <div className="min-h-36 py-2">
-          {tab === 'crop' && (
-            <div className="space-y-2">
-              <div className="flex items-center gap-2">
-                <Chip aria-label="Rotate" onClick={() => set({ turns: (edit.turns + 3) % 4 })}><span className="flex items-center gap-1.5"><Rotate />Rotate</span></Chip>
-                <Chip aria-label="Flip" on={edit.flip} onClick={() => set({ flip: !edit.flip })}><span className="flex items-center gap-1.5"><Flip />Flip</span></Chip>
+      <div className="flex flex-col items-center gap-2 px-3 pb-[calc(var(--bottom)+12px)]">
+        <Glass material="frost" className="w-full max-w-md px-3 py-3">
+          <div className="flex min-h-36 flex-col justify-center">
+            {tab === 'crop' && (
+              <div key="crop" className="chip-in space-y-2">
+                <div className="flex items-center justify-center gap-2">
+                  <Chip aria-label="Rotate" onClick={() => set({ turns: (edit.turns + 3) % 4 })}><Rotate />Rotate</Chip>
+                  <Chip aria-label="Flip" on={edit.flip} onClick={() => set({ flip: !edit.flip })}><Flip />Flip</Chip>
+                </div>
+                <div className="scroller flex gap-2 overflow-x-auto py-1" role="group" aria-label="Crop shape">
+                  {ASPECTS.map(([name, v]) => <Chip key={name} on={edit.aspect === v} onClick={() => set({ aspect: v })}>{name}</Chip>)}
+                </div>
               </div>
-              <div className="scroller flex gap-2 overflow-x-auto" role="group" aria-label="Crop shape">
-                {ASPECTS.map(([name, v]) => <Chip key={name} on={edit.aspect === v} onClick={() => set({ aspect: v })}>{name}</Chip>)}
+            )}
+            {tab === 'adjust' && (
+              <div key="adjust" className="chip-in space-y-3">
+                <div className="flex justify-around" role="group" aria-label="Adjustment">
+                  {TOOLS.map(([k, name, icon]) => (
+                    <button key={k} type="button" data-press="" aria-pressed={tool === k} onClick={() => setTool(k)} className="flex min-w-16 flex-col items-center gap-1 text-[11px] font-medium">
+                      <span className={`grid size-11 place-items-center rounded-full transition-[background-color,color,scale] duration-(--time-travel) ease-(--spring-travel) ${tool === k ? 'scale-110 bg-white text-black' : 'bg-white/12 shadow-[inset_1px_1px_0_-.4px_rgb(255_255_255/.4)]'}`}>{icon()}</span>
+                      <span className={edit[k] ? 'underline underline-offset-4' : 'text-white/75'}>{name}</span>
+                    </button>
+                  ))}
+                </div>
+                <div className="slider px-1"><RangeSlider key={tool} label={active[1]} min={-100} max={100} value={edit[tool]} onChange={(v) => set({ [tool]: v })} color="#d9d9de" /></div>
               </div>
-            </div>
-          )}
-          {tab === 'adjust' && <div>{slider('Brightness', 'brightness')}{slider('Contrast', 'contrast')}{slider('Saturation', 'saturation')}{slider('Warmth', 'warmth')}</div>}
-          {tab === 'looks' && <div className="scroller flex gap-2 overflow-x-auto py-6" role="group" aria-label="Looks">{Object.entries(LOOKS).map(([k, [name]]) => <Chip key={k} on={edit.look === k} onClick={() => set({ look: k })}>{name}</Chip>)}</div>}
-        </div>
-        <div role="tablist" aria-label="Editing tools" className="flex justify-center gap-2">
-          {([['crop', 'Crop'], ['adjust', 'Adjust'], ['looks', 'Looks']] as const).map(([k, name]) => (
-            <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`min-h-11 flex-1 rounded-full text-sm font-semibold ${tab === k ? 'bg-white/20' : 'text-white/60'}`}>{name}</button>
+            )}
+            {tab === 'looks' && (
+              <div key="looks" className="chip-in scroller flex gap-3 overflow-x-auto py-1" role="group" aria-label="Looks">
+                {Object.entries(LOOKS).map(([k, [name, filter]]) => (
+                  <button key={k} type="button" data-press="" aria-label={name} aria-pressed={edit.look === k} onClick={() => set({ look: k })} className="flex shrink-0 flex-col items-center gap-1.5 text-xs transition-[scale] duration-(--time-tap) ease-(--spring-tap)">
+                    <span className={`relative block size-[72px] overflow-hidden rounded-[22px] ${edit.look === k ? 'ring-2 ring-white ring-offset-2 ring-offset-black/40' : ''}`}>
+                      {thumb.src && <img src={thumb.src} alt="" className="size-full object-cover" style={{ filter }} />}
+                      <span aria-hidden className="absolute inset-0 rounded-[inherit] shadow-[inset_1px_1px_0_-.3px_rgb(255_255_255/.7),inset_0_10px_16px_-12px_#fff]" />
+                    </span>
+                    {name}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </Glass>
+        <Glass material="adaptive" role="tablist" aria-label="Editing tools" className="flex w-full max-w-xs rounded-full p-1.5">
+          <span aria-hidden className="absolute inset-y-1.5 left-1.5 w-[calc((100%-12px)/3)] rounded-full bg-white/18 shadow-[inset_1px_1px_0_-.4px_rgb(255_255_255/.6),inset_0_0_10px_-4px_#fff] transition-transform duration-(--time-travel) ease-(--spring-travel)" style={{ transform: `translateX(${at * 100}%)` }} />
+          {TABS.map(([k, name, icon]) => (
+            <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`relative flex min-h-12 flex-1 items-center justify-center gap-1.5 rounded-full text-sm font-semibold ${tab === k ? 'text-white' : 'text-white/70'}`}>{icon()}{name}</button>
           ))}
-        </div>
+        </Glass>
       </div>
     </div>
   )

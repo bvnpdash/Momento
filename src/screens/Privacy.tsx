@@ -61,10 +61,10 @@ const SECTIONS: Block[] = [
 export function PrivacyScreen({ onBack }: { onBack: () => void }) {
   return (
     <Page title="Privacy Policy" onBack={onBack}>
-      <article className="scroller h-full overflow-y-auto px-5 pb-[calc(var(--bottom)+32px)] text-[15px] leading-relaxed" style={{ userSelect: 'text' }}>
+      <article className="scroller h-full overflow-y-auto px-5 pt-[calc(var(--top)+72px)] pb-[calc(var(--bottom)+32px)] text-[15px] leading-relaxed" style={{ userSelect: 'text' }}>
         <p className="text-xs text-muted">MOMENTO by ZLITCH · Version {POLICY_VERSION} · Effective {POLICY_DATE}</p>
         {SECTIONS.map((s, i) => (
-          <section key={s.title} className="mt-6">
+          <section key={s.title} className="panel mt-3 px-4 py-4">
             <h2 className="text-base font-semibold">{i + 1}. {s.title}</h2>
             {s.body.map((p) => <p key={p} className="mt-2 text-muted">{p}</p>)}
           </section>

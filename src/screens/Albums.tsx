@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { GlassButton } from '@/components/liquid-glass'
+import { Glass, GlassKey } from '@/glass/Glass'
 import { inSmartAlbum, sortItems, type SmartAlbum } from '@/lib/logic'
 import { createAlbum, useStore } from '@/lib/store'
 import type { MediaItem } from '@/lib/types'
@@ -28,10 +28,13 @@ export function useAlbumItems(library: MediaItem[], ref: AlbumRef | null) {
 
 function Card({ name, count, cover, onClick }: { name: string; count: number; cover?: MediaItem; onClick: () => void }) {
   return (
-    <button className="text-left" onClick={onClick}>
-      <div className="aspect-square overflow-hidden rounded-xl bg-surface">{cover ? <Thumb item={cover} /> : <div className="grid size-full place-items-center text-muted"><Albums /></div>}</div>
-      <div className="mt-2 truncate text-sm font-medium">{name}</div>
-      <div className="text-xs text-muted">{count.toLocaleString()}</div>
+    <button data-press="" className="cover relative aspect-[4/5] overflow-hidden rounded-[28px] text-left [translate:var(--dx,0)_var(--dy,0)] transition-[scale,translate] duration-(--time-tap) ease-(--spring-tap)" onClick={onClick}>
+      {cover ? <Thumb item={cover} /> : <div className="panel grid size-full place-items-center pb-14 text-muted"><Albums /></div>}
+      {/* A caption on its own pane. No backdrop pass: there are many cards. */}
+      <span className="caption absolute inset-x-2 bottom-2 flex items-baseline justify-between gap-2 rounded-[20px] px-3.5 py-2.5">
+        <span className="truncate text-sm font-semibold">{name}</span>
+        <span className="text-xs opacity-80">{count.toLocaleString()}</span>
+      </span>
     </button>
   )
 }
@@ -44,9 +47,9 @@ export function AlbumsScreen({ library, onOpen, onTrash, onHidden, onCleanup }: 
   const favs = new Set(meta.favourites)
   const byId = new Map(newest.map((i) => [i.id, i]))
   return (
-    <div className="scroller h-full overflow-y-auto px-4 pt-[calc(var(--top)+16px)] pb-[calc(110px+var(--bottom))]">
+    <div className="scroller h-full overflow-y-auto px-4 pt-[calc(var(--top)+24px)] pb-[calc(110px+var(--bottom))]">
       <h1 className="title">Albums</h1>
-      <div className="mt-4 grid grid-cols-2 gap-x-3 gap-y-5 min-[600px]:grid-cols-4">
+      <div className="mt-4 grid grid-cols-2 gap-3 min-[600px]:grid-cols-4">
         {SMART.map(([id, name]) => {
           const list = newest.filter((i) => (id === 'favourites' ? favs.has(i.id) : inSmartAlbum(i, id)))
           return <Card key={id} name={name} count={list.length} cover={list[0]} onClick={() => onOpen({ type: 'smart', id })} />
@@ -54,21 +57,21 @@ export function AlbumsScreen({ library, onOpen, onTrash, onHidden, onCleanup }: 
       </div>
       <div className="mt-8 flex items-center justify-between">
         <h2 className="text-lg font-semibold">My albums</h2>
-        <GlassButton material="tinted" className="bg-surface text-fg" icon={<Plus />} iconPosition="start" onClick={() => setCreating(true)}>New</GlassButton>
+        <GlassKey onClick={() => setCreating(true)}><Plus />New</GlassKey>
       </div>
       {meta.albums.length ? (
-        <div className="mt-4 grid grid-cols-2 gap-x-3 gap-y-5 min-[600px]:grid-cols-4">
+        <div className="mt-4 grid grid-cols-2 gap-3 min-[600px]:grid-cols-4">
           {meta.albums.map((a) => {
             const present = a.items.filter((i) => byId.has(i))
             return <Card key={a.id} name={a.name} count={present.length} cover={byId.get(a.cover ?? '') ?? byId.get(present[present.length - 1])} onClick={() => onOpen({ type: 'custom', id: a.id })} />
           })}
         </div>
       ) : <Empty icon={<Albums />} title="No albums yet" text="Create one, then long-press photos to add them." />}
-      <div className="mt-8">
-        <button className="row gap-3" onClick={onCleanup}><Storage /> Free up space</button>
-        <button className="row gap-3" onClick={onHidden}><EyeOff /> Hidden</button>
-        <button className="row gap-3" onClick={onTrash}><Trash /> Recently Deleted <span className="ml-auto text-muted">{meta.trash.length + systemTrash || ''}</span></button>
-      </div>
+      <Glass material="layered" className="mt-8 px-2 py-2">
+        <button data-press="" className="menu-item w-full" onClick={onCleanup}><Storage /><span className="flex-1">Free up space</span></button>
+        <button data-press="" className="menu-item w-full" onClick={onHidden}><EyeOff /><span className="flex-1">Hidden</span></button>
+        <button data-press="" className="menu-item w-full" onClick={onTrash}><Trash /><span className="flex-1">Recently Deleted</span><span className="text-muted">{meta.trash.length + systemTrash || ''}</span></button>
+      </Glass>
       <Prompt open={creating} title="New Album" label="Album name" action="Create" onClose={() => setCreating(false)} onSubmit={(name) => { const id = createAlbum(name); setCreating(false); onOpen({ type: 'custom', id }) }} />
     </div>
   )

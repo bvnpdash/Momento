@@ -34,7 +34,7 @@ export const Thumb = memo(function Thumb({ item, size }: { item?: MediaItem; siz
   if (!item) return <div className="size-full bg-surface" />
   if (failed) return <div className="grid size-full place-items-center bg-surface text-[10px] text-muted">Unavailable</div>
   return (
-    <div className={`size-full bg-surface ${src ? '' : 'skeleton'}`}>
+    <div className={`size-full bg-surface ${src ? '' : 'skeleton-glass'}`}>
       {src && <img src={src} alt="" decoding="async" draggable={false} onLoad={() => { seen.add(src); if (seen.size > 4000) seen.delete(seen.values().next().value!); setLoaded(true) }} onError={drop} className={`size-full object-cover ${seen.has(src) ? '' : 'fade'}`} />}
     </div>
   )

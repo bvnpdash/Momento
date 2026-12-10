@@ -1,0 +1,117 @@
+/*
+ * MOMENTO's material system. Every glass surface is `.lg` plus one material; screens never style
+ * glass themselves. `--lens` (the bend) is filled in by useLens where the phone can afford it.
+ */
+:root {
+  --spring-tap: cubic-bezier(.3, 1.5, .5, 1); --time-tap: 380ms;
+  --spring-travel: cubic-bezier(.3, 1.3, .5, 1); --time-travel: 420ms;
+  --spring-panel: cubic-bezier(.2, .9, .3, 1); --time-panel: 420ms;
+  --glass: 255 255 255; --edge: rgb(255 255 255 / .95); --edge-soft: rgb(0 0 0 / .08); --glow: rgb(255 255 255 / .9);
+  --drop: 0 10px 28px rgb(20 20 40 / .16), 0 2px 6px rgb(20 20 40 / .08);
+  --a-crystal: .38; --a-frost: .72; --a-refract: .34; --a-smoked: .68; --a-adaptive: .68; --a-layered: .55;
+}
+[data-theme=dark] {
+  --glass: 44 44 52; --edge: rgb(255 255 255 / .34); --edge-soft: rgb(255 255 255 / .09); --glow: rgb(255 255 255 / .28);
+  --drop: 0 12px 32px rgb(0 0 0 / .5), 0 2px 8px rgb(0 0 0 / .35);
+  --a-crystal: .30; --a-frost: .72; --a-refract: .22; --a-smoked: .58; --a-adaptive: .64; --a-layered: .46;
+}
+[data-theme=dark][data-amoled='1'] { --glass: 24 24 28; --a-frost: .74; }
+
+.lg {
+  --blur: 14px; --sat: 170%; --alpha: .5; --tint: var(--glass);
+  position: relative; isolation: isolate; color: var(--fg); border-radius: 28px;
+  background:
+    linear-gradient(158deg, rgb(255 255 255 / .16), rgb(255 255 255 / 0) 38%, rgb(255 255 255 / 0) 70%, rgb(255 255 255 / .07)),
+    rgb(var(--tint) / var(--alpha));
+  -webkit-backdrop-filter: blur(var(--blur)) saturate(var(--sat));
+  backdrop-filter: var(--lens,) blur(var(--blur)) saturate(var(--sat));
+  /* Edge: lit top left, a darker thickness inside the lower rim, a hairline outside. */
+  box-shadow: inset 1px 1px 0 -.4px var(--edge), inset -1px -1px 0 -.4px var(--edge), inset 0 0 0 .6px var(--edge-soft),
+    inset 0 9px 18px -14px var(--glow), inset 0 -10px 20px -16px var(--glow), var(--drop);
+}
+/* Specular: one soft reflection across the upper left shoulder. */
+.lg::after {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: -1;
+  background: radial-gradient(120% 70% at 18% -18%, var(--glow), transparent 52%); opacity: .55;
+}
+.lg-crystal { --alpha: var(--a-crystal); --blur: 3px; --sat: 185%; }
+.lg-frost { --alpha: var(--a-frost); --blur: 26px; --sat: 180%; }
+.lg-refract { --alpha: var(--a-refract); --blur: 1.5px; --sat: 160%; }
+.lg-smoked { --alpha: var(--a-smoked); --blur: 14px; --tint: 12 12 16; --fg: #f5f5f7; --muted: #c3c3cb; color: var(--fg); --edge: rgb(255 255 255 / .3); --edge-soft: rgb(255 255 255 / .1); --glow: rgb(255 255 255 / .24); }
+.lg-adaptive { --alpha: var(--a-adaptive); --blur: 9px; }
+.lg-layered { --alpha: var(--a-layered); --blur: 20px; box-shadow: inset 1px 1px 0 -.4px var(--edge), inset -1px -1px 0 -.4px var(--edge), inset 0 0 0 5px rgb(255 255 255 / .035), inset 0 0 0 6px var(--edge-soft), inset 0 14px 28px -20px var(--glow), var(--drop); }
+/* Adaptive tint: the colour of the photograph behind, mixed into the glass. The base stays dense enough
+   that labels pass 4.5:1 over a white photo in dark theme and a black one in light theme. */
+[style*='--adapt'] > .lg-adaptive { background: linear-gradient(rgb(var(--glass) / .66), rgb(var(--glass) / .66)), linear-gradient(rgb(var(--adapt) / .2), rgb(var(--adapt) / .2)); }
+/* Keys: touch targets of at least 48px. */
+.key { display: inline-flex; min-width: 48px; min-height: 48px; flex-shrink: 0; align-items: center; justify-content: center; gap: 8px; border: 0; border-radius: 999px; padding: 0 18px; font-size: 14px; font-weight: 600;
+  translate: var(--dx, 0) var(--dy, 0); transition: scale var(--time-tap) var(--spring-tap), translate var(--time-tap) var(--spring-tap), opacity .2s; }
+.key-round { width: 48px; padding: 0; }
+.key:disabled { opacity: .45; }
+.key-solid { background: var(--fg); color: var(--bg); }
+[data-press][data-down] { scale: 1.07; transition-duration: .12s; }
+.lg[data-press]::before, .menu-item::before {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0; transition: opacity .35s;
+  background: radial-gradient(70px circle at var(--px, 50%) var(--py, 50%), var(--glow), transparent 70%);
+}
+[data-press][data-down]::before { opacity: 1; transition-duration: .05s; }
+
+/* Floating navigation */
+.nav { width: min(94vw, 400px); }
+.nav-item { position: relative; z-index: 1; display: flex; min-height: 54px; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border-radius: 999px; font-size: 11px; font-weight: 600; color: var(--fg); transition: color .25s; }
+.nav-item svg { transition: scale var(--time-travel) var(--spring-travel), translate var(--time-travel) var(--spring-travel); }
+.nav-item:not([aria-current]) svg { opacity: .8; }
+.nav-item[aria-current] svg { scale: 1.16; translate: 0 -1px; }
+.nav-lens { position: absolute; top: 6px; bottom: 6px; left: 6px; z-index: 2; border-radius: 999px; pointer-events: none; transform-origin: center; transition: scale var(--time-tap) var(--spring-tap);
+  background: linear-gradient(165deg, rgb(255 255 255 / .22), rgb(255 255 255 / .03) 45%, rgb(255 255 255 / .12));
+  backdrop-filter: var(--lens,) saturate(160%) brightness(1.08);
+  box-shadow: inset 1px 1px 0 -.3px var(--edge), inset -1px -1px 0 -.3px var(--edge), inset 0 0 12px -4px var(--glow), 0 3px 10px rgb(0 0 0 / .14); }
+.nav-lens[data-held] { scale: 1.14 1.2; }
+
+/* Menus and sheets */
+.menu { display: flex; min-width: 236px; max-width: min(300px, 92vw); max-height: 70vh; flex-direction: column; overflow-y: auto; border-radius: 26px; padding: 6px; }
+.menu-item { position: relative; display: flex; min-height: 48px; flex-shrink: 0; align-items: center; gap: 16px; border-radius: 20px; padding: 0 16px; text-align: left; font-size: 15px; color: var(--fg); }
+.menu-item + .menu-item { box-shadow: 0 -1px 0 var(--edge-soft); }
+.menu-item.danger { color: #d70015; }
+[data-theme=dark] .menu-item.danger { color: #ff6961; }
+.menu-item[data-down] { scale: 1.02; }
+.menu-dot { width: 9px; height: 9px; border-radius: 99px; background: var(--fg); }
+.scrim { background: rgb(0 0 0 / .28); }
+[data-theme=dark] .scrim { background: rgb(0 0 0 / .5); }
+.sheet-glass { border-radius: 36px; }
+
+/* Content layer: standard translucent material, no backdrop pass, so long lists stay cheap. */
+.panel { border-radius: 24px; background: linear-gradient(160deg, rgb(255 255 255 / .12), rgb(255 255 255 / 0) 40%), rgb(var(--glass) / .5); box-shadow: inset 1px 1px 0 -.4px var(--edge), inset 0 0 0 .6px var(--edge-soft); }
+
+.ambient { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none; opacity: .15; }
+[data-theme=dark] .ambient { opacity: .34; }
+[data-theme=dark][data-amoled='1'] .ambient { opacity: .3; -webkit-mask-image: linear-gradient(#000, transparent 38%, transparent 72%, #000); mask-image: linear-gradient(#000, transparent 38%, transparent 72%, #000); }
+
+/* Content fades where it meets floating controls. */
+.edge-top { position: absolute; inset: 0 0 auto; height: calc(var(--top) + 80px); pointer-events: none; background: linear-gradient(var(--bg), color-mix(in srgb, var(--bg) 80%, transparent) 60%, transparent); }
+
+/* Selection lens: the photo sinks into a ring of glass; a droplet marks it. */
+.pick { position: absolute; inset: 0; pointer-events: none; border-radius: inherit; }
+.pick-on { border-radius: 22px; box-shadow: inset 0 0 0 2px rgb(255 255 255 / .96), inset 0 0 0 3.5px rgb(0 0 0 / .35), inset 0 0 18px 2px rgb(255 255 255 / .55); background: linear-gradient(140deg, rgb(255 255 255 / .42), transparent 32%, transparent 70%, rgb(255 255 255 / .22)); animation: lens-in var(--time-travel) var(--spring-travel); }
+.pick-on::after { content: ''; position: absolute; right: 7px; bottom: 7px; width: 20px; height: 20px; border-radius: 99px; background: radial-gradient(circle at 35% 30%, #fff 0 22%, #f1f1f5 45%, #b9bac6); box-shadow: 0 2px 8px rgb(0 0 0 / .45), inset 0 0 0 .5px rgb(0 0 0 / .2); animation: drop-in var(--time-tap) var(--spring-tap); }
+.pick-off { box-shadow: inset 0 0 0 1px rgb(255 255 255 / .35); }
+@keyframes lens-in { from { transform: scale(1.18); opacity: 0; border-radius: 4px; } }
+@keyframes drop-in { from { transform: scale(0); } }
+
+.orb { display: grid; width: 88px; height: 88px; place-items: center; border-radius: 34px; }
+.skeleton-glass { position: relative; overflow: hidden; background: rgb(var(--glass) / .7); }
+.skeleton-glass::after { content: ''; position: absolute; inset: 0; background: linear-gradient(115deg, transparent 30%, var(--glow) 50%, transparent 70%); animation: glint 1.5s ease-in-out infinite; }
+@keyframes glint { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+
+/* Cheaper and calmer fallbacks. */
+:root[data-reduce='1'] .lg, :root[data-reduce='1'] .nav-lens { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+:root[data-reduce='1'] .lg { background: rgb(var(--glass) / .96); }
+:root[data-reduce='1'] .lg-smoked { background: rgb(14 14 18 / .94); }
+:root[data-reduce='1'] .ambient { display: none; }
+@media (prefers-reduced-transparency: reduce) { .lg { background: rgb(var(--glass) / .97) !important; backdrop-filter: none !important; } .lg-smoked { background: #101014 !important; } .ambient { display: none; } }
+@media (prefers-contrast: more) { .lg, .panel { box-shadow: inset 0 0 0 1.5px var(--fg); } .lg { --a-crystal: .85; --a-frost: .94; --a-refract: .85; --a-smoked: .92; --a-adaptive: .92; --a-layered: .92; } }
+
+/* Clear glass over photographs: darker when the photograph is bright, so white symbols stay readable. */
+.viewer .lg-crystal, .viewer .lg-adaptive { --alpha: .42; --tint: 20 20 26; }
+.viewer[data-bright='1'] .lg-crystal, .viewer[data-bright='1'] .lg-adaptive { --alpha: .58; }
+.viewer .lg-adaptive { --tint: 20 20 26; background-image: linear-gradient(rgb(var(--adapt, 20 20 26) / .18), rgb(var(--adapt, 20 20 26) / .18)); }

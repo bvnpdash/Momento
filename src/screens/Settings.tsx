@@ -1,5 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
-import { GlassTabs, GlassButton } from '@/components/liquid-glass'
+import { GlassTabs } from '@/components/liquid-glass'
+import { GlassKey } from '@/glass/Glass'
 import { RangeSlider } from '@/components/liquid-glass/controls/RangeSlider'
 import { Switch } from '@/components/liquid-glass/controls/Switch'
 import { GlassSelect } from '@/components/liquid-glass/glass-select'
@@ -26,9 +27,9 @@ const useAccent = () => {
 }
 
 const Group = ({ title, children }: { title: string; children: React.ReactNode }) => (
-  <section className="mt-9">
-    <h2 className="px-1 pb-1 text-[11px] font-medium tracking-[0.2em] text-muted uppercase">{title}</h2>
-    <div className="divide-y divide-[color-mix(in_srgb,var(--fg)_9%,transparent)] border-y border-[color-mix(in_srgb,var(--fg)_9%,transparent)]">{children}</div>
+  <section className="mt-7">
+    <h2 className="px-4 pb-2 text-[11px] font-semibold tracking-[0.2em] text-muted uppercase">{title}</h2>
+    <div className="panel divide-y divide-[color-mix(in_srgb,var(--fg)_9%,transparent)] px-3">{children}</div>
   </section>
 )
 const Row = ({ label, hint, children }: { label: string; hint?: string; children?: React.ReactNode }) => (
@@ -57,9 +58,9 @@ function UpdateRow() {
         <div className="text-[15px]">Version {state.info.versionName} is available</div>
         {state.info.notes && <p className="mt-1 text-xs leading-relaxed whitespace-pre-line text-muted">{state.info.notes}</p>}
         <div className="mt-3">
-          <GlassButton disabled={state.kind === 'downloading'} onClick={() => install(state.info)}>
+          <GlassKey disabled={state.kind === 'downloading'} onClick={() => install(state.info)}>
             {state.kind === 'downloading' ? (state.percent >= 0 ? `Downloading ${state.percent}%` : 'Downloading…') : 'Download and install'}
-          </GlassButton>
+          </GlassKey>
         </div>
       </div>
     )
@@ -84,7 +85,7 @@ export function SettingsScreen({ onBack, onChangePin }: { onBack: () => void; on
   )
   return (
     <Page title="Settings" onBack={onBack}>
-      <div className="scroller h-full overflow-y-auto px-5 pb-[calc(var(--bottom)+40px)]">
+      <div className="scroller h-full overflow-y-auto px-4 pt-[calc(var(--top)+64px)] pb-[calc(var(--bottom)+40px)]">
         <Group title="Appearance">
           <div className="px-1 py-3"><GlassTabs aria-label="Theme" className="w-full justify-between" value={s.theme} onValueChange={(theme) => set({ theme })} options={[{ value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }, { value: 'system', label: 'System' }]} /></div>
           {toggle('Pure black', s.amoled, (amoled) => set({ amoled }), 'AMOLED surfaces in dark theme')}
@@ -97,7 +98,7 @@ export function SettingsScreen({ onBack, onChangePin }: { onBack: () => void; on
           {toggle('Group by date', s.grouping, (grouping) => set({ grouping }))}
           {s.grouping && <div className="px-1 py-3"><GlassTabs aria-label="Group by" className="w-full justify-between" value={s.groupBy} onValueChange={(groupBy) => set({ groupBy })} options={[{ value: 'day', label: 'By day' }, { value: 'month', label: 'By month' }]} /></div>}
           {toggle('Reduce glass effects', s.reduceEffects, (reduceEffects) => set({ reduceEffects }), 'Smoother scrolling on slower phones')}
-          {isDevice && access !== 'full' && <div className="py-3"><GlassButton onClick={async () => { await native.requestAccess(); refresh() }}>Change photo access</GlassButton></div>}
+          {isDevice && access !== 'full' && <div className="py-3"><GlassKey onClick={async () => { await native.requestAccess(); refresh() }}>Change photo access</GlassKey></div>}
         </Group>
 
         <Group title="Privacy">

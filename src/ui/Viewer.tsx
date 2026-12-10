@@ -1,5 +1,8 @@
-import { lazy, memo, Suspense, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as RPointerEvent } from 'react'
-import { GlassButtonGroup, GlassButtonGroupItem, GlassCard } from '@/components/liquid-glass'
+import { lazy, memo, Suspense, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from 'react'
+import { Glass, GlassKey } from '@/glass/Glass'
+import { anchorOf, GlassMenu, type Anchor, type MenuItem } from '@/glass/Menu'
+import { reducedMotion, springTo } from '@/glass/motion'
+import { paintTone, toneOf } from '@/glass/tone'
 import { RangeSlider } from '@/components/liquid-glass/controls/RangeSlider'
 import { fileUrl, native } from '@/lib/bridge'
 import { useBack } from '@/lib/back'
@@ -8,15 +11,14 @@ import { editAlbum, refresh, removeFromAlbum, setFavourite, setHidden, useStore 
 import { tap } from '@/lib/haptics'
 import type { Exif, MediaItem } from '@/lib/types'
 import { AlbumPicker, deleteForever, moveToTrash, restoreItems, say, shareItems } from './actions'
-import { Confirm, IconButton, Prompt, Sheet } from './common'
-import { Back, Trash, Edit, Heart, Info, Mute, Pause, Play, Share, Volume, More } from './icons'
+import { Confirm, Prompt, Sheet } from './common'
+import { AddTo, Albums, Back, Close, Edit, EyeOff, Heart, Info, More, Mute, Pause, Photos, Play, Share, Trash, Volume } from './icons'
 import { useThumb } from './Thumb'
 
 export type ViewerContext = { album?: string; hidden?: boolean; trash?: boolean }
 type Props = { list: MediaItem[]; start: string; from?: DOMRect; context: ViewerContext; onClose: () => void; onHide: (items: MediaItem[]) => void }
 
 const Editor = lazy(() => import('./Editor'))
-const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
 export function Viewer({ list, start, from, context, onClose, onHide }: Props) {
   const [id, setId] = useState(start)
@@ -35,10 +37,41 @@ export function Viewer({ list, start, from, context, onClose, onHide }: Props) {
   const favourite = useStore((s) => Boolean(item) && s.meta.favourites.includes(item.id))
   const [burst, setBurst] = useState(0)
   const [show, setShow] = useState(false)
-  const [menu, setMenu] = useState(false)
-  const reduce = useStore((s) => s.meta.settings.reduceEffects)
+  const [menu, setMenu] = useState<Anchor | null>(null)
+  const root = useRef<HTMLDivElement>(null)
+  const backdrop = useRef<HTMLDivElement>(null)
+  const leaving = useRef(false)
+  const thumb = useThumb(item)
   const stage = useRef<HTMLDivElement>(null)
-  useBack(true, onClose)
+  // The picture shrinks back into its thumbnail on the way out, when that thumbnail is on screen.
+  const dismiss = () => {
+    if (leaving.current) return
+    const el = stage.current
+    const tile = item && document.querySelector<HTMLElement>(`[data-id="${CSS.escape(item.id)}"]`)?.getBoundingClientRect()
+    if (!el || reducedMotion()) return onClose()
+    leaving.current = true
+    setChrome(false)
+    // The grid underneath takes touches again while the picture is still flying home.
+    root.current!.style.pointerEvents = 'none'
+    const target = tile ?? from
+    const to = target
+      ? `translate(${target.x + target.width / 2 - innerWidth / 2}px, ${target.y + target.height / 2 - innerHeight / 2}px) scale(${Math.max(target.width / innerWidth, target.height / innerHeight)})`
+      : 'translateY(40%) scale(.7)'
+    backdrop.current?.animate([{ opacity: backdrop.current.style.opacity || 1 }, { opacity: 0 }], { duration: 210, fill: 'forwards' })
+    el.animate([{ transform: 'none', opacity: 1 }, { transform: to, opacity: 0.2 }], { duration: 210, easing: 'cubic-bezier(.4,0,.2,1)', fill: 'forwards' })
+    // A timer, not the animation's finish event: it fires even if frames are late.
+    window.setTimeout(onClose, 220)
+  }
+  useBack(true, dismiss)
+  // Focus once: sheets and menus live outside this element and must keep it while they are open.
+  useEffect(() => { root.current?.focus({ preventScroll: true }) }, [])
+  // The glass takes the colour of the photograph and darkens over a bright one.
+  useEffect(() => {
+    if (!thumb.src) return
+    const img = new Image()
+    img.onload = () => paintTone(root.current, toneOf(img))
+    img.src = thumb.src
+  }, [thumb.src])
   useEffect(() => { if (!item) onClose(); else if (item.id !== id) setId(item.id) }, [item?.id])
 
   useEffect(() => {
@@ -52,10 +85,10 @@ export function Viewer({ list, start, from, context, onClose, onHide }: Props) {
   // The photo grows out of the thumbnail that was tapped.
   useLayoutEffect(() => {
     const el = stage.current
-    if (!el || !from || reduced()) return
+    if (!el || !from) return
     const scale = Math.max(from.width / innerWidth, from.height / innerHeight)
     const x = from.x + from.width / 2 - innerWidth / 2, y = from.y + from.height / 2 - innerHeight / 2
-    el.animate([{ transform: `translate(${x}px,${y}px) scale(${scale})`, opacity: 0.4 }, { transform: 'none', opacity: 1 }], { duration: 280, easing: 'cubic-bezier(.2,.8,.2,1)' })
+    springTo(el, [{ transform: `translate(${x}px,${y}px) scale(${scale})`, opacity: 0.4 }, { transform: 'none', opacity: 1 }])
   }, [])
 
   // Slideshow: advances every 3 seconds through photos, and stops at the end or at a video.
@@ -70,58 +103,64 @@ export function Viewer({ list, start, from, context, onClose, onHide }: Props) {
   const erase = () => (context.trash || context.hidden ? setErasing(true) : moveToTrash([item]))
   const go = (step: number) => { const next = list[index + step]; if (next) setId(next.id) }
 
+  const like = () => { tap(); setFavourite([item.id], !favourite); if (!favourite) setBurst((b) => b + 1) }
+  const actions: MenuItem[] = ([
+    ['Slideshow', true, <Play />, () => { setShow(true); setChrome(false) }],
+    [context.album ? 'Move to album' : 'Add to album', !context.trash, <AddTo />, () => setPicking(true)],
+    ['Use as cover', Boolean(context.album), <Albums />, () => { editAlbum(context.album!, { cover: item.id }); say('Album cover changed') }],
+    ['Remove from album', Boolean(context.album), <Close />, () => removeFromAlbum(context.album!, [item.id])],
+    ['Set as wallpaper', item.kind === 'image', <Photos />, () => native.setWallpaper({ uri: item.uri, mime: item.mime }).catch(() => say('No app can set this as wallpaper'))],
+    [context.hidden ? 'Unhide' : 'Hide', !context.trash, <EyeOff />, () => (context.hidden ? setHidden([item.id], false) : onHide([item]))],
+  ] as [string, boolean, ReactNode, () => void][]).filter((r) => r[1]).map(([label, , icon, run]) => ({ label, icon, run }))
+  actions.push({ label: context.trash || context.hidden ? 'Delete permanently' : 'Delete', icon: <Trash />, danger: true, run: erase })
+  // A long press offers everything, including what is normally on the bar.
+  const quick: MenuItem[] = [
+    { label: 'Share', icon: <Share />, run: () => shareItems([item]) },
+    ...(context.trash ? [] : [{ label: favourite ? 'Unfavourite' : 'Favourite', icon: <Heart filled={favourite} />, run: like }]),
+    { label: 'Info', icon: <Info />, run: () => setInfo(true) },
+  ]
+  // A menu opened from a touch point has no size; one opened from a control does.
+  const longPress = menu?.width === 0
+  const visible = chrome
+  const when = new Date(item.date)
+
   return (
-    <div role="dialog" aria-modal aria-label={item.name} className="fixed inset-0 z-30 bg-black text-white" data-theme="dark"
-      onKeyDown={(e) => { if (e.key === 'ArrowLeft') go(-1); if (e.key === 'ArrowRight') go(1); if (e.key === 'Enter' && e.target === e.currentTarget) setChrome(!chrome) }} tabIndex={-1} ref={(el) => { if (el && !el.contains(document.activeElement)) el.focus() }}>
+    <div ref={root} role="dialog" aria-modal aria-label={item.name} className="viewer fixed inset-0 z-30 text-white outline-none" data-theme="dark"
+      onKeyDown={(e) => { if (e.key === 'ArrowLeft') go(-1); if (e.key === 'ArrowRight') go(1); if (e.key === 'Enter' && e.target === e.currentTarget) setChrome(!chrome) }} tabIndex={-1}>
+      <div ref={backdrop} aria-hidden className="fade absolute inset-0 bg-black" />
       <div ref={stage} className="absolute inset-0">
-        <Pager list={list} index={index} onStep={(n) => { setShow(false); go(n) }} onTap={() => { setShow(false); setChrome((c) => !c) }} onDismiss={onClose} controls={chrome} />
+        <Pager list={list} index={index} onStep={(n) => { setShow(false); go(n) }} onTap={() => { setShow(false); setChrome((c) => !c) }} onDismiss={dismiss} controls={visible}
+          onZoom={(z) => { if (z) setChrome(false) }} onLong={(x, y) => { tap(); setMenu({ x, y, width: 0, height: 0 }) }}
+          onPull={(p) => { if (backdrop.current) backdrop.current.style.opacity = String(1 - p * 0.75) }} />
       </div>
 
-      {chrome && (
+      {visible && (
         <>
-          <div className="fade absolute inset-x-0 top-0 flex items-center justify-between px-3 pt-[calc(var(--top)+8px)]">
-            <IconButton label="Back" onClick={onClose}><Back /></IconButton>
+          <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center gap-2 px-3 pt-[calc(var(--top)+8px)] [&>*]:pointer-events-auto">
+            <GlassKey label="Back" round className="chip-in" onClick={dismiss}><Back /></GlassKey>
+            <Glass material="crystal" className="chip-in flex min-h-12 min-w-0 flex-col justify-center rounded-full px-5">
+              <p className="truncate text-[13px] leading-tight font-semibold">{when.toLocaleDateString(undefined, { dateStyle: 'medium' })}</p>
+              <p className="text-[11px] leading-tight text-white/80">{when.toLocaleTimeString(undefined, { timeStyle: 'short' })} · {index + 1} of {list.length.toLocaleString()}</p>
+            </Glass>
           </div>
-          {item.kind === 'image' && (
-            <p className="fade pointer-events-none absolute inset-x-0 bottom-[calc(var(--bottom)+84px)] text-center text-xs text-white/80 [text-shadow:0_0_6px_#000]">
-              {new Date(item.date).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
-            </p>
-          )}
-          {menu && (
-            <>
-              <button aria-label="Close menu" className="absolute inset-0 z-10 cursor-default" onClick={() => setMenu(false)} />
-              <div role="menu" className="fade absolute right-3 bottom-[calc(var(--bottom)+84px)] z-20 min-w-52 overflow-hidden rounded-2xl bg-[#1c1c1e] py-1 text-white shadow-2xl ring-1 ring-white/10">
-                {([
-                  ['Slideshow', true, () => { setShow(true); setChrome(false) }],
-                  [context.album ? 'Move to album' : 'Add to album', !context.trash, () => setPicking(true)],
-                  ['Use as cover', Boolean(context.album), () => { editAlbum(context.album!, { cover: item.id }); say('Album cover changed') }],
-                  ['Remove from album', Boolean(context.album), () => removeFromAlbum(context.album!, [item.id])],
-                  ['Set as wallpaper', item.kind === 'image', () => native.setWallpaper({ uri: item.uri, mime: item.mime }).catch(() => say('No app can set this as wallpaper'))],
-                  [context.hidden ? 'Unhide' : 'Hide', !context.trash, () => (context.hidden ? setHidden([item.id], false) : onHide([item]))],
-                ] as [string, boolean, () => void][]).filter((r) => r[1]).map(([label, , run]) => (
-                  <button key={label} role="menuitem" className="block min-h-12 w-full px-5 text-left text-[15px] active:bg-white/10" onClick={() => { setMenu(false); run() }}>{label}</button>
-                ))}
-                <button role="menuitem" className="block min-h-12 w-full px-5 text-left text-[15px] text-red-500 active:bg-white/10" onClick={() => { setMenu(false); erase() }}>{context.trash || context.hidden ? 'Delete permanently' : 'Delete'}</button>
-              </div>
-            </>
-          )}
-          <div className="fade absolute inset-x-0 bottom-[calc(var(--bottom)+12px)] z-20 flex justify-center">
-            <GlassButtonGroup aria-label="Photo actions" size="lg">
-              {!context.trash && <GlassButtonGroupItem aria-label={favourite ? 'Remove from favourites' : 'Add to favourites'} onClick={() => { tap(); setFavourite([item.id], !favourite); if (!favourite) setBurst((b) => b + 1) }}><span key={burst} className={favourite && burst ? 'pop' : ''}><Heart filled={favourite} /></span></GlassButtonGroupItem>}
-              <GlassButtonGroupItem aria-label="Share" onClick={() => shareItems([item])}><Share /></GlassButtonGroupItem>
-              {item.kind === 'image' && !context.trash && <GlassButtonGroupItem aria-label="Edit" onClick={() => setEditing(true)}><Edit /></GlassButtonGroupItem>}
-              <GlassButtonGroupItem aria-label="Details" onClick={() => setInfo(true)}><Info /></GlassButtonGroupItem>
-              {context.trash && <GlassButtonGroupItem aria-label="Restore" onClick={() => { restoreItems([item]); say('Restored') }}>Restore</GlassButtonGroupItem>}
-              <GlassButtonGroupItem aria-label={context.trash || context.hidden ? 'Delete permanently' : 'Delete'} onClick={erase}><Trash /></GlassButtonGroupItem>
-              <GlassButtonGroupItem aria-label="More options" onClick={() => setMenu((m) => !m)}><More /></GlassButtonGroupItem>
-            </GlassButtonGroup>
+          <div className="pointer-events-none absolute inset-x-0 bottom-[calc(var(--bottom)+12px)] z-20 flex items-center justify-center gap-2 [&>*]:pointer-events-auto" role="toolbar" aria-label="Photo actions">
+            <GlassKey label="Share" round className="bar-in" onClick={() => shareItems([item])}><Share /></GlassKey>
+            <Glass material="adaptive" className="bar-in flex rounded-full">
+              {!context.trash && <button type="button" data-press="" className="tool !min-h-12" aria-label={favourite ? 'Remove from favourites' : 'Add to favourites'} onClick={like}><span key={burst} className={favourite && burst ? 'pop' : ''}><Heart filled={favourite} /></span></button>}
+              {item.kind === 'image' && !context.trash && <button type="button" data-press="" className="tool !min-h-12" aria-label="Edit" onClick={() => setEditing(true)}><Edit /></button>}
+              <button type="button" data-press="" className="tool !min-h-12" aria-label="Details" onClick={() => setInfo(true)}><Info /></button>
+              {context.trash && <button type="button" data-press="" className="tool !min-h-12 !basis-24 text-sm" aria-label="Restore" onClick={() => { restoreItems([item]); say('Restored') }}>Restore</button>}
+            </Glass>
+            <GlassKey label={context.trash || context.hidden ? 'Delete permanently' : 'Delete'} round className="bar-in" onClick={erase}><Trash /></GlassKey>
+            <GlassKey label="More options" round className="bar-in" aria-haspopup="menu" onClick={(e) => setMenu(anchorOf(e))}><More /></GlassKey>
           </div>
         </>
       )}
+      {menu && <GlassMenu dark label={longPress ? 'Photo menu' : 'More options'} anchor={menu} items={longPress ? [...quick, ...actions] : actions} onClose={() => setMenu(null)} />}
 
       {info && (
-        <Sheet title="Details" onClose={() => setInfo(false)}>
-          <dl className="space-y-3 text-sm">
+        <Sheet dark title="Details" onClose={() => setInfo(false)}>
+          <dl className="panel grid grid-cols-2 gap-x-3 gap-y-4 p-4 text-sm">
             {([
               ['File name', item.name],
               ['Date and time', new Date(item.date).toLocaleString(undefined, { dateStyle: 'full', timeStyle: 'short' })],
@@ -132,10 +171,10 @@ export function Viewer({ list, start, from, context, onClose, onHide }: Props) {
               ['Location', item.path ? item.path + item.name : 'Not available'],
               ...([['Camera', exif.camera], ['Lens', exif.lens], ['Aperture', exif.aperture], ['Shutter', exif.exposure], ['ISO', exif.iso], ['Focal length', exif.focal]] as [string, string | undefined][]).filter((r): r is [string, string] => Boolean(r[1])),
             ] as [string, string][]).map(([k, v]) => (
-              <div key={k}><dt className="text-xs text-muted">{k}</dt><dd className="break-all">{v}</dd></div>
+              <div key={k} className={k === 'File name' || k === 'Date and time' || k === 'Location' || k === 'Camera' || k === 'Lens' ? 'col-span-2' : ''}><dt className="text-xs text-muted">{k}</dt><dd className="break-all">{v}</dd></div>
             ))}
           </dl>
-          {!context.trash && <button className="mt-4 min-h-11 rounded-full bg-surface px-5 text-sm font-semibold" onClick={() => { setInfo(false); setRenaming(true) }}>Rename file</button>}
+          {!context.trash && <GlassKey material="layered" className="mt-4" onClick={() => { setInfo(false); setRenaming(true) }}>Rename file</GlassKey>}
         </Sheet>
       )}
       <Confirm slide open={erasing} title="Permanently delete this item?" text="The file is removed from your device for every app. This can’t be undone." action="Delete" onClose={() => setErasing(false)} onConfirm={() => { setErasing(false); deleteForever([item]) }} />
@@ -148,21 +187,24 @@ export function Viewer({ list, start, from, context, onClose, onHide }: Props) {
         if (r?.done) { say('Renamed'); refresh() } else say('Could not rename')
       }} />
       {editing && <Suspense fallback={null}><Editor item={item} onClose={() => setEditing(false)} /></Suspense>}
-      {picking && <AlbumPicker ids={[item.id]} from={context.album} onClose={() => setPicking(false)} />}
+      {picking && <AlbumPicker dark ids={[item.id]} from={context.album} onClose={() => setPicking(false)} />}
     </div>
   )
 }
 
 type Pointers = Map<number, { x: number; y: number }>
-function Pager({ list, index, onStep, onTap, onDismiss, controls }: { list: MediaItem[]; index: number; onStep: (n: number) => void; onTap: () => void; onDismiss: () => void; controls: boolean }) {
+type PagerProps = { list: MediaItem[]; index: number; onStep: (n: number) => void; onTap: () => void; onDismiss: () => void; controls: boolean; onZoom: (zoomed: boolean) => void; onLong: (x: number, y: number) => void; onPull: (progress: number) => void }
+function Pager({ list, index, onStep, onTap, onDismiss, controls, onZoom, onLong, onPull }: PagerProps) {
   const [zoom, setZoom] = useState({ s: 1, x: 0, y: 0 })
   const [drag, setDrag] = useState({ x: 0, y: 0 })
   const [moving, setMoving] = useState(false)
   const pointers = useRef<Pointers>(new Map())
-  const g = useRef({ x: 0, y: 0, zoom, dist: 0, mid: { x: 0, y: 0 }, moved: false, axis: '', lastTap: 0, tapTimer: 0 })
+  const g = useRef({ x: 0, y: 0, zoom, dist: 0, mid: { x: 0, y: 0 }, moved: false, axis: '', lastTap: 0, tapTimer: 0, long: 0 })
   const item = list[index]
   useEffect(() => { setZoom({ s: 1, x: 0, y: 0 }); setDrag({ x: 0, y: 0 }) }, [item.id])
-  useEffect(() => () => clearTimeout(g.current.tapTimer), [])
+  useEffect(() => () => { clearTimeout(g.current.tapTimer); clearTimeout(g.current.long) }, [])
+  useEffect(() => onZoom(zoom.s > 1), [zoom.s > 1])
+  useEffect(() => onPull(Math.min(1, drag.y / 360)), [drag.y])
 
   const clampZoom = (s: number, x: number, y: number) => {
     const scale = Math.min(8, Math.max(1, s))
@@ -179,7 +221,12 @@ function Pager({ list, index, onStep, onTap, onDismiss, controls }: { list: Medi
     e.currentTarget.setPointerCapture(e.pointerId)
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
     const s = g.current
-    if (pointers.current.size === 1) Object.assign(s, { x: e.clientX, y: e.clientY, zoom, moved: false, axis: '' })
+    clearTimeout(s.long)
+    if (pointers.current.size === 1) {
+      Object.assign(s, { x: e.clientX, y: e.clientY, zoom, moved: false, axis: '' })
+      const { clientX, clientY } = e
+      s.long = window.setTimeout(() => { s.moved = true; clearTimeout(s.tapTimer); onLong(clientX, clientY) }, 480)
+    }
     else if (pointers.current.size === 2) { Object.assign(s, two(), { zoom, moved: true }); setDrag({ x: 0, y: 0 }) }
     setMoving(true)
   }
@@ -195,7 +242,7 @@ function Pager({ list, index, onStep, onTap, onDismiss, controls }: { list: Medi
       return
     }
     const dx = e.clientX - s.x, dy = e.clientY - s.y
-    if (Math.hypot(dx, dy) > 8) s.moved = true
+    if (Math.hypot(dx, dy) > 8) { s.moved = true; clearTimeout(s.long) }
     if (!s.moved) return
     if (zoom.s > 1) setZoom(clampZoom(zoom.s, s.zoom.x + dx, s.zoom.y + dy))
     else {
@@ -207,6 +254,7 @@ function Pager({ list, index, onStep, onTap, onDismiss, controls }: { list: Medi
   const up = (e: RPointerEvent) => {
     if (!pointers.current.delete(e.pointerId)) return
     const s = g.current
+    clearTimeout(s.long)
     if (pointers.current.size === 1) {
       const [p] = [...pointers.current.values()]
       Object.assign(s, { x: p.x, y: p.y, zoom, moved: true })
@@ -231,12 +279,12 @@ function Pager({ list, index, onStep, onTap, onDismiss, controls }: { list: Medi
   }
 
   return (
-    <div data-testid="pager" className="absolute inset-0 touch-none overflow-hidden" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} style={{ opacity: 1 - Math.min(0.6, drag.y / 400) }}>
+    <div data-testid="pager" className="absolute inset-0 touch-none overflow-hidden" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onContextMenu={(e) => e.preventDefault()}>
       {[-1, 0, 1].map((o) => {
         const it = list[index + o]
         if (!it) return null
         return (
-          <div key={it.id} aria-hidden={o !== 0} className={`pane absolute inset-0 ${moving ? '' : 'transition-transform duration-200'}`} style={{ transform: `translate(calc(${o * 100}% + ${o * 16 + drag.x}px), ${drag.y}px)` }}>
+          <div key={it.id} aria-hidden={o !== 0} className={`pane absolute inset-0 ${moving ? '' : 'transition-transform duration-(--time-panel) ease-(--spring-panel)'}`} style={{ transform: `translate(calc(${o * 100}% + ${o * 16 + drag.x}px), ${drag.y}px) scale(${o === 0 ? 1 - Math.min(0.28, drag.y / 1100) : 1})` }}>
             {it.kind === 'video'
               ? <Video item={it} active={o === 0} controls={controls} />
               : <Photo item={it} zoom={o === 0 ? zoom : undefined} moving={moving} />}
@@ -287,7 +335,6 @@ const Video = memo(function Video({ item, active, controls }: { item: MediaItem;
   const [time, setTime] = useState(0)
   const [duration, setDuration] = useState(item.duration / 1000)
   const [volume, setVolume] = useState(100)
-  const reduce = useStore((s) => s.meta.settings.reduceEffects)
   const [failed, setFailed] = useState(false)
   useEffect(() => { if (!active) ref.current?.pause() }, [active])
   useEffect(() => { if (ref.current) { ref.current.volume = volume / 100; ref.current.muted = volume === 0 } }, [volume])
@@ -309,21 +356,21 @@ const Video = memo(function Video({ item, active, controls }: { item: MediaItem;
           <button className="mt-2 min-h-11 underline" onClick={() => native.openWith({ uri: item.uri, mime: item.mime }).catch(() => say('No app can play this video'))}>Open in another app</button>
         </div>
       ) : !playing && (
-        <button data-controls aria-label="Play" onClick={toggle} className="absolute top-1/2 left-1/2 grid size-16 -translate-1/2 place-items-center rounded-full bg-black/50"><Play filled /></button>
+        <div data-controls className="absolute top-1/2 left-1/2 -translate-1/2"><GlassKey material="refract" label="Play" round className="!size-20" onClick={toggle}><Play filled /></GlassKey></div>
       )}
       {controls && !failed && (
-        <div data-controls className="absolute inset-x-3 bottom-[calc(var(--bottom)+84px)]">
-          <GlassCard live={!reduce} className="!rounded-3xl !p-3">
+        <div data-controls className="absolute inset-x-3 bottom-[calc(var(--bottom)+76px)]">
+          <Glass material="frost" className="bar-in p-3">
             <div className="flex items-center gap-3">
-              <GlassButtonGroup aria-label="Playback">
-                <GlassButtonGroupItem aria-label={playing ? 'Pause' : 'Play'} onClick={toggle}>{playing ? <Pause /> : <Play />}</GlassButtonGroupItem>
-                <GlassButtonGroupItem aria-label={volume ? 'Mute' : 'Unmute'} onClick={() => setVolume(volume ? 0 : 100)}>{volume ? <Volume /> : <Mute />}</GlassButtonGroupItem>
-              </GlassButtonGroup>
+              <div role="group" aria-label="Playback" className="flex gap-2">
+                <GlassKey round label={playing ? 'Pause' : 'Play'} onClick={toggle}>{playing ? <Pause /> : <Play />}</GlassKey>
+                <GlassKey round label={volume ? 'Mute' : 'Unmute'} onClick={() => setVolume(volume ? 0 : 100)}>{volume ? <Volume /> : <Mute />}</GlassKey>
+              </div>
               <span className="ml-auto text-xs tabular-nums">{formatDuration(time * 1000)} / {formatDuration(duration * 1000)}</span>
             </div>
-            <div className="slider mt-2"><RangeSlider label="Seek" min={0} max={Math.max(1, Math.round(duration * 10))} value={Math.round(time * 10)} onChange={(v) => { if (ref.current) ref.current.currentTime = v / 10; setTime(v / 10) }} /></div>
-            <div className="slider mt-1"><RangeSlider label="Volume" value={volume} onChange={setVolume} /></div>
-          </GlassCard>
+            <div className="slider mt-2"><RangeSlider color="#d9d9de" label="Seek" min={0} max={Math.max(1, Math.round(duration * 10))} value={Math.round(time * 10)} onChange={(v) => { if (ref.current) ref.current.currentTime = v / 10; setTime(v / 10) }} /></div>
+            <div className="slider mt-1"><RangeSlider color="#d9d9de" label="Volume" value={volume} onChange={setVolume} /></div>
+          </Glass>
         </div>
       )}
     </div>

@@ -1,5 +1,5 @@
 import { useDeferredValue, useMemo, useState } from 'react'
-import { GlassButton } from '@/components/liquid-glass'
+import { Glass, GlassKey } from '@/glass/Glass'
 import { GlassSearch, type GlassSearchLayer } from '@/components/liquid-glass/glass-search'
 import { GlassDateReel } from '@/components/liquid-glass/glass-date-reel'
 import { searchItems, sortItems } from '@/lib/logic'
@@ -40,24 +40,24 @@ export function SearchScreen({ library, selection, onOpen, query, setQuery, onBa
   }, [library, albumsOf, meta.albums])
 
   const header = (
-    <div className="px-4 pt-[calc(var(--top)+16px)] pb-3">
+    <div className="px-4 pt-[calc(var(--top)+8px)] pb-3">
       <div className="-ml-1 flex items-center gap-3"><IconButton label="Back" onClick={onBack}><Back /></IconButton><h1 className="title">Search</h1></div>
       <div className="relative z-20 mt-4">
         <GlassSearch label="Search your library" placeholder="Name, album, month, year…" className="w-full" layers={layers} onAction={(item) => run(item.value)} />
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        <GlassButton material="tinted" className="bg-surface text-fg" icon={<Calendar />} iconPosition="start" aria-expanded={reel} onClick={() => setReel(!reel)}>By date</GlassButton>
-        {query && <GlassButton material="tinted" className="bg-surface text-fg" icon={<Close />} onClick={() => setQuery('')} aria-label="Clear search">{query}</GlassButton>}
+        <GlassKey aria-expanded={reel} onClick={() => setReel(!reel)}><Calendar />By date</GlassKey>
+        {query && <GlassKey className="chip-in" onClick={() => setQuery('')} label="Clear search">{query}<Close /></GlassKey>}
       </div>
       {reel && (
-        <div className="mt-3 flex flex-col items-center gap-3 rounded-2xl bg-surface p-3">
+        <Glass material="layered" className="chip-in mt-3 flex flex-col items-center gap-3 p-4">
           <GlassDateReel mode="date" aria-label="Date" value={date} onValueChange={(v: string | null) => { if (v) setDate(v) }} />
-          <GlassButton material="tinted" className="bg-fg text-bg" onClick={() => { run(date); setReel(false) }}>Show this day</GlassButton>
-        </div>
+          <GlassKey className="key-solid" onClick={() => { run(date); setReel(false) }}>Show this day</GlassKey>
+        </Glass>
       )}
       {query ? <p role="status" className="mt-4 text-xs text-muted">{results.length.toLocaleString()} result{results.length === 1 ? '' : 's'}</p> : (
         meta.recent.length > 0 && (
-          <div className="mt-6">
+          <div className="panel mt-6 px-4 py-2">
             <div className="flex items-center justify-between"><h2 className="text-sm font-semibold">Recent searches</h2><button className="min-h-11 text-xs text-muted" onClick={() => update(() => ({ recent: [] }))}>Clear</button></div>
             {meta.recent.map((r) => <button key={r} className="row gap-3" onClick={() => run(r)}><Search /> {r}</button>)}
           </div>

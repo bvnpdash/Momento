@@ -22,6 +22,7 @@ Node 22+, JDK 21, Android SDK 36: `npm ci && npm run android && cd android && ./
 
 ## Layout
 - `src/` React app. `src/components/liquid-glass/` is copied unmodified from github.com/bilalgursen/liquid-glass (MIT).
+- `src/glass/` MOMENTO's own material system: six materials (`glass.css`), live refraction (`optics.ts`), spring motion (`motion.ts`), floating navigation, menus and sheets. Phones with little memory, and **Reduce glass effects**, drop the refraction.
 - `android/app/src/main/java/com/zlitch/momento/` MediaStore plugin and PIN store.
 - Tests: `npm test`. Browser tests: `npx vite build --mode e2e --outDir /tmp/e2e && npx vite preview --outDir /tmp/e2e`, then `python3 tests/e2e.py`.
 

@@ -4,13 +4,14 @@ import { update, useStore } from '@/lib/store'
 import { tap } from '@/lib/haptics'
 import type { MediaItem } from '@/lib/types'
 import { Thumb } from './Thumb'
-import { Check, Heart } from './icons'
+import { Glass } from '@/glass/Glass'
+import { Heart } from './icons'
 
 export type Selection = { ids: Set<string>; set: (ids: Set<string>) => void }
-type Props = { items: MediaItem[]; selection: Selection; onOpen: (item: MediaItem, from: DOMRect) => void; header?: ReactNode; grouping?: boolean }
+type Props = { items: MediaItem[]; selection: Selection; onOpen: (item: MediaItem, from: DOMRect) => void; header?: ReactNode; grouping?: boolean; onPosition?: (label: string, scrolled: boolean) => void }
 
 /** A virtualized grid inside its own scroller: only the rows near the screen exist in the DOM. */
-export function Grid({ items, selection, onOpen, header, grouping }: Props) {
+export function Grid({ items, selection, onOpen, header, grouping, onPosition }: Props) {
   const settings = useStore((s) => s.meta.settings)
   const favourites = useStore((s) => s.meta.favourites)
   const fav = useMemo(() => new Set(favourites), [favourites])
@@ -32,6 +33,16 @@ export function Grid({ items, selection, onOpen, header, grouping }: Props) {
   }, [])
   const layout = useMemo(() => layoutRows(items, { columns: settings.columns, gap: settings.gap, width: view.width, grouping: grouping ?? settings.grouping, groupBy: settings.groupBy }), [items, settings.columns, settings.gap, settings.grouping, settings.groupBy, view.width, grouping])
   const from = view.top - view.offset
+  // Tells the header which date is at the top of the screen.
+  useEffect(() => {
+    if (!onPosition) return
+    let label = ''
+    for (const r of layout.rows) {
+      if (r.top > from + 90) break
+      if (r.type === 'header') label = r.label
+    }
+    onPosition(label, view.top > 56)
+  }, [from, layout, view.top])
   const [start, end] = visibleRange(layout.rows, from - 600, from + view.height + 600)
 
   const press = useRef<{ timer: number; x: number; y: number; long: boolean }>({ timer: 0, x: 0, y: 0, long: false })
@@ -84,7 +95,7 @@ export function Grid({ items, selection, onOpen, header, grouping }: Props) {
 
   return (
     <div className="relative h-full">
-    <div ref={scroller} onScroll={measure} className="scroller h-full overflow-y-auto overscroll-contain"
+    <div ref={scroller} onScroll={measure} className="scroller h-full overflow-x-clip overflow-y-auto overscroll-contain"
       onTouchStart={(e) => { if (e.touches.length === 2) { pinch.current = gap2(e.touches); cancel() } }}
       onTouchMove={(e) => {
         if (e.touches.length !== 2 || !pinch.current) return
@@ -93,6 +104,7 @@ export function Grid({ items, selection, onOpen, header, grouping }: Props) {
         if (next !== c && next >= 2 && next <= 6) { pinch.current = gap2(e.touches); tap(); update((m) => ({ settings: { ...m.settings, columns: next } })) }
       }}
       onTouchEnd={() => { pinch.current = 0 }}>
+      <div style={{ height: 'var(--page-top, 0px)' }} />
       {header}
       <div ref={body} className="relative" style={{ height: layout.height }}>
         {layout.rows.slice(start, end).map((row) =>
@@ -112,7 +124,7 @@ export function Grid({ items, selection, onOpen, header, grouping }: Props) {
                     aria-label={`${item.kind === 'video' ? 'Video' : 'Photo'} ${item.name}`}
                     aria-pressed={selecting ? on : undefined}
                     className="tile relative shrink-0 overflow-hidden"
-                    style={{ width: layout.tile, height: layout.tile, borderRadius: settings.gap ? 4 : 0 }}
+                    style={{ width: layout.tile, height: layout.tile, borderRadius: on ? 22 : settings.gap ? Math.min(14, 6 + settings.gap * 2) : 0 }}
                     onPointerDown={(e) => {
                       const p = press.current
                       cancel()
@@ -140,10 +152,10 @@ export function Grid({ items, selection, onOpen, header, grouping }: Props) {
                       else onOpen(item, e.currentTarget.getBoundingClientRect())
                     }}
                   >
-                    <div className={`size-full transition-transform duration-150 ${on ? 'scale-[0.86]' : ''}`}><Thumb item={item} /></div>
+                    <div className={`size-full overflow-hidden transition-[scale,border-radius] duration-(--time-travel) ease-(--spring-travel) ${on ? 'scale-[0.88] rounded-[18px]' : ''}`}><Thumb item={item} /></div>
                     {item.kind === 'video' && <span className="absolute right-1.5 bottom-1 text-[11px] font-semibold text-white [text-shadow:0_0_4px_#000]">{formatDuration(item.duration)}</span>}
                     {fav.has(item.id) && !selecting && <span className="absolute bottom-1 left-1 scale-[0.6] text-white drop-shadow"><Heart filled /></span>}
-                    {selecting && <span className={`absolute top-1.5 left-1.5 grid size-6 place-items-center rounded-full border border-white ${on ? 'bg-neutral-900 text-white' : 'bg-black/20'}`}>{on && <span className="scale-75"><Check /></span>}</span>}
+                    {selecting && <span aria-hidden className={`pick ${on ? 'pick-on' : 'pick-off'}`} />}
                   </button>
                 )
               })}
@@ -154,14 +166,14 @@ export function Grid({ items, selection, onOpen, header, grouping }: Props) {
       <div className="h-[calc(96px+var(--bottom))]" />
     </div>
     {canScrub && (
-      <div aria-hidden className="absolute top-[calc(var(--top)+72px)] right-0 bottom-[calc(var(--bottom)+96px)] z-10 w-8 touch-none"
+      <div aria-hidden className="absolute top-[calc(var(--top)+84px)] right-0 bottom-[calc(var(--bottom)+96px)] z-10 w-8 touch-none"
         onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); scrubTo(e) }} onPointerMove={(e) => { if (e.currentTarget.hasPointerCapture(e.pointerId)) scrubTo(e) }}
         onPointerUp={() => setScrub(null)} onPointerCancel={() => setScrub(null)}>
         <div className="absolute inset-y-0 right-1.5 w-1 rounded-full bg-muted/25" />
         {scrub && (
           <>
             <div className="absolute right-0 size-4 -translate-y-1/2 rounded-full bg-fg" style={{ top: `${scrub.f * 100}%` }} />
-            <div className="absolute right-9 -translate-y-1/2 rounded-full bg-raised px-3 py-1 text-xs font-semibold whitespace-nowrap shadow" style={{ top: `${scrub.f * 100}%` }}>{scrub.label}</div>
+            <div className="absolute right-9 -translate-y-1/2" style={{ top: `${scrub.f * 100}%` }}><Glass material="crystal" className="rounded-full px-4 py-2 text-xs font-semibold whitespace-nowrap">{scrub.label}</Glass></div>
           </>
         )}
       </div>
