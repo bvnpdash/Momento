@@ -61,12 +61,13 @@
 .nav-item { position: relative; z-index: 1; display: flex; min-height: 54px; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border-radius: 999px; font-size: 11px; font-weight: 600; color: var(--fg); transition: color .25s; }
 .nav-item svg { transition: scale var(--time-travel) var(--spring-travel), translate var(--time-travel) var(--spring-travel); }
 .nav-item:not([aria-current]) svg { opacity: .8; }
-.nav-item[aria-current] svg { scale: 1.16; translate: 0 -1px; }
-.nav-lens { position: absolute; top: 6px; bottom: 6px; left: 6px; z-index: 2; border-radius: 999px; pointer-events: none; transform-origin: center; transition: scale var(--time-tap) var(--spring-tap);
-  background: linear-gradient(165deg, rgb(255 255 255 / .22), rgb(255 255 255 / .03) 45%, rgb(255 255 255 / .12));
-  backdrop-filter: var(--lens,) saturate(160%) brightness(1.08);
-  box-shadow: inset 1px 1px 0 -.3px var(--edge), inset -1px -1px 0 -.3px var(--edge), inset 0 0 12px -4px var(--glow), 0 3px 10px rgb(0 0 0 / .14); }
-.nav-lens[data-held] { scale: 1.14 1.2; }
+.nav-item[aria-current] svg { scale: 1.06; }
+.nav-lens { position: absolute; top: 6px; bottom: 6px; left: 6px; z-index: 0; border-radius: 999px; pointer-events: none; transform-origin: center; transition: scale var(--time-tap) var(--spring-tap);
+  background: color-mix(in srgb, var(--fg) 11%, transparent); }
+/* One flat, even surface: dense frost, a single hairline, no reflections. */
+.nav .lg { --alpha: .86; --blur: 30px; --sat: 120%; background: rgb(var(--glass) / var(--alpha)); box-shadow: inset 0 0 0 .6px var(--edge-soft), inset 0 1px 0 -.4px var(--edge), var(--drop); }
+.nav .lg::after { content: none; }
+.nav-lens[data-held] { scale: 1.04; }
 
 /* Menus and sheets */
 .menu { display: flex; min-width: 236px; max-width: min(300px, 92vw); max-height: 70vh; flex-direction: column; overflow-y: auto; border-radius: 26px; padding: 6px; }
@@ -104,7 +105,7 @@
 @keyframes glint { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
 
 /* Cheaper and calmer fallbacks. */
-:root[data-reduce='1'] .lg, :root[data-reduce='1'] .nav-lens { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+:root[data-reduce='1'] .lg { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
 :root[data-reduce='1'] .lg { background: rgb(var(--glass) / .96); }
 :root[data-reduce='1'] .lg-smoked { background: rgb(14 14 18 / .94); }
 :root[data-reduce='1'] .ambient { display: none; }
