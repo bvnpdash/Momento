@@ -172,7 +172,7 @@ export function App() {
       <div aria-hidden className={`edge-top transition-opacity duration-300 ${place.scrolled ? '' : 'opacity-0'}`} />
       <header className="pointer-events-none absolute inset-x-0 top-0 flex items-center gap-2 px-3 pt-[calc(var(--top)+8px)] [&>*]:pointer-events-auto">
         <span className={`wordmark flex min-h-12 shrink-0 items-center !pointer-events-none pl-2 text-[15px] ${place.scrolled && place.label ? 'tracking-[0.18em]!' : ''}`}>MOMENTO</span>
-        {place.scrolled && place.label && <Glass material="crystal" className="chip-in flex min-h-10 min-w-0 items-center rounded-full px-4 text-[13px] font-semibold whitespace-nowrap"><span className="truncate">{place.label}</span></Glass>}
+        {place.scrolled && place.label && <span className="fade ml-3 min-w-0 truncate text-[13px] font-medium text-muted !pointer-events-none">{place.label}</span>}
         <div className="!pointer-events-none ml-auto flex gap-2 [&>*]:pointer-events-auto">
           {readable && <GlassKey round label="View options" aria-haspopup="menu" onClick={(e) => setViewMenu(anchorOf(e))}><I.Layout /></GlassKey>}
           <IconButton label="Search" onClick={() => setTab('search')}><I.Search /></IconButton>
@@ -196,10 +196,11 @@ export function App() {
               return (
                 <button key={i.id} data-press="" aria-label={`${new Date(i.date).getFullYear()} ${i.name}`} className="cover relative h-52 w-40 shrink-0 snap-start overflow-hidden rounded-[26px] [translate:var(--dx,0)_var(--dy,0)] transition-[scale,translate] duration-(--time-tap) ease-(--spring-tap)" onClick={(e) => open(memories)(i, e.currentTarget.getBoundingClientRect())}>
                   <Thumb item={i} />
-                  <Glass material="smoked" className="!absolute inset-x-2 bottom-2 rounded-[20px] px-3 py-2 text-left">
-                    <span className="block text-[15px] leading-tight font-semibold">{new Date(i.date).getFullYear()}</span>
-                    <span className="block text-[11px] text-muted">{years === 1 ? '1 year ago' : `${years} years ago`}</span>
-                  </Glass>
+                  {/* Plain lettering on a soft shade, so it reads on any photo without looking like a control. */}
+                  <span className="absolute inset-x-0 bottom-0 bg-linear-to-t from-black/75 via-black/45 to-transparent px-3.5 pt-10 pb-3 text-left text-white">
+                    <span className="block text-[17px] leading-tight font-semibold">{new Date(i.date).getFullYear()}</span>
+                    <span className="block text-[11px] text-white/85">{years === 1 ? '1 year ago' : `${years} years ago`}</span>
+                  </span>
                 </button>
               )
             })}
