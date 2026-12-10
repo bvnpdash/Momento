@@ -171,7 +171,7 @@ export function App() {
     <>
       <div aria-hidden className={`edge-top transition-opacity duration-300 ${place.scrolled ? '' : 'opacity-0'}`} />
       <header className="pointer-events-none absolute inset-x-0 top-0 flex items-center gap-2 px-3 pt-[calc(var(--top)+8px)] [&>*]:pointer-events-auto">
-        <Glass material="crystal" className="flex min-h-12 items-center rounded-full px-5"><span className={`wordmark text-[14px] ${place.scrolled && place.label ? 'tracking-[0.18em]!' : ''}`}>MOMENTO</span></Glass>
+        <span className={`wordmark flex min-h-12 shrink-0 items-center !pointer-events-none pl-2 text-[15px] ${place.scrolled && place.label ? 'tracking-[0.18em]!' : ''}`}>MOMENTO</span>
         {place.scrolled && place.label && <Glass material="crystal" className="chip-in flex min-h-10 min-w-0 items-center rounded-full px-4 text-[13px] font-semibold whitespace-nowrap"><span className="truncate">{place.label}</span></Glass>}
         <div className="!pointer-events-none ml-auto flex gap-2 [&>*]:pointer-events-auto">
           {readable && <GlassKey round label="View options" aria-haspopup="menu" onClick={(e) => setViewMenu(anchorOf(e))}><I.Layout /></GlassKey>}
