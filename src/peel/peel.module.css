@@ -40,7 +40,3 @@
 @media (prefers-reduced-motion: reduce) {
   .button, .button[data-pressed] { transition: none; }
 }
-
-/* MOMENTO: sized for a phone's editor, and a visible resting state while there is nothing to save. */
-.button { width: 208px; height: 60px; flex-shrink: 0; font-size: 18px; }
-.button:disabled { filter: saturate(.35) brightness(.7); cursor: default; }

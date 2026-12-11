@@ -50,3 +50,8 @@ button:focus-visible { outline: 2px solid #3291ff; outline-offset: 2px; }
 .count { display: inline-flex; border-radius: 999px; background: color-mix(in srgb, var(--fg) 9%, transparent); padding: 4px 12px; font-size: 12px; font-weight: 600; }
 /* The bundled segmented control is 32px tall; the platform minimum for touch is 44. */
 [role=radiogroup] > [role=radio], [role=radiogroup] > label, [role=radiogroup] > button { min-height: 44px; }
+
+/* The editor's peel button: sized for the toolbar, greyed until there is something to save. */
+.peel-save { display: flex; justify-content: center; margin: 4px 0 0; padding: 0; border: 0; min-width: 0; }
+.peel-save button { width: 208px; height: 60px; flex-shrink: 0; font-size: 18px; }
+.peel-save button:disabled { filter: saturate(.35) brightness(.7); cursor: default; }

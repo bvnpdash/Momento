@@ -180,7 +180,8 @@ export default function Editor({ item, onClose }: { item: MediaItem; onClose: ()
           ))}
         </Glass>
         {/* Brand-new button: it wears a protective film that can be peeled off by its tab. */}
-        <div className="mt-1"><PeelButton label={saving ? 'Saving…' : 'Save copy'} disabled={!img || !changed || saving} onPress={save} /></div>
+        {/* A disabled fieldset disables the button inside it, so the button's own source needs no change. */}
+        <fieldset className="peel-save" disabled={!img || !changed || saving}><PeelButton label={saving ? 'Saving…' : 'Save copy'} onPress={save} /></fieldset>
       </div>
       </Films>
     </div>

@@ -1,5 +1,7 @@
+"use client";
+
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { kit } from "./kit";
+import { kit } from "../playful/kit";
 import styles from "./peel.module.css";
 import { Sheet } from "./sheet";
 

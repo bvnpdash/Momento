@@ -1,5 +1,7 @@
+"use client";
+
 import { useEffect, useState } from "react";
-import { Morph } from "./kit";
+import { Morph } from "../playful/kit";
 import { useFilm } from "./films";
 import styles from "./peel.module.css";
 
@@ -7,7 +9,7 @@ import styles from "./peel.module.css";
  * A brand-new button with its protective film still on (see `useFilm`). It belongs inside `Films`. Pressed, it says
  * `done` for a moment; given `onPress` it does that instead and keeps its label.
  */
-export function PeelButton({ label = "Save", done = "Saved", plain, tab = "right", disabled, onPress }: { label?: string; done?: string; plain?: boolean; tab?: "left" | "right"; disabled?: boolean; onPress?: () => void }) {
+export function PeelButton({ label = "Save", done = "Saved", plain, tab = "right", onPress }: { label?: string; done?: string; plain?: boolean; tab?: "left" | "right"; onPress?: () => void }) {
   const button = useFilm<HTMLButtonElement>(tab);
   const [saved, setSaved] = useState(false);
 
@@ -20,7 +22,7 @@ export function PeelButton({ label = "Save", done = "Saved", plain, tab = "right
   // The button gives under a press, but not when the press took hold of the film instead.
   useEffect(() => {
     const btn = button.current!;
-    const press = (e: PointerEvent) => { if (e.button === 0 && !e.defaultPrevented && !btn.disabled) btn.dataset.pressed = ""; };
+    const press = (e: PointerEvent) => { if (e.button === 0 && !e.defaultPrevented) btn.dataset.pressed = ""; };
     const lift = () => { delete btn.dataset.pressed; };
     const key = (e: KeyboardEvent) => {
       if ((e.key !== "Enter" && e.key !== " ") || e.repeat) return;
@@ -43,7 +45,7 @@ export function PeelButton({ label = "Save", done = "Saved", plain, tab = "right
   }, [button]);
 
   return (
-    <button ref={button} type="button" className={styles.button} data-plain={plain ? "" : undefined} aria-label={saved ? done : label} disabled={disabled} onClick={onPress ?? (() => setSaved(true))}>
+    <button ref={button} type="button" className={styles.button} data-plain={plain ? "" : undefined} aria-label={saved ? done : label} aria-haspopup={onPress ? "dialog" : undefined} onClick={onPress ?? (() => setSaved(true))}>
       <Morph text={saved ? done : label} align="center" />
     </button>
   );

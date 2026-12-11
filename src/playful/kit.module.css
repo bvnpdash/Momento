@@ -1,0 +1,43 @@
+.root, .root *, .root *::before, .root *::after { box-sizing: border-box; }
+.root {
+  --k-fg: #111113;
+  --k-fg-2: #6b6b73;
+  --k-off: #dcdce1;
+  --k-surface: #fff;
+  --k-tray: #f1f1f3;
+  --k-ease: cubic-bezier(.22, 1, .36, 1);
+  --k-pop: linear(0, 0.0236, 0.0855, 0.1735, 0.2771, 0.3878, 0.4988, 0.6052, 0.7031, 0.7903, 0.8655, 0.9282, 0.9788, 1.0178, 1.0464, 1.0658, 1.0775, 1.0828, 1.0831, 1.0796, 1.0733, 1.0652, 1.0562, 1.0469, 1.0378, 1.0292, 1.0214, 1.0145, 1.0087, 1.004, 1.0002, 0.9973, 0.9953, 0.994, 0.9933, 0.993, 0.9932, 0.9936, 0.9942, 0.9949, 0.9957, 0.9964, 0.9972, 0.9979, 1);
+  position: relative;
+  display: inline-block;
+  color: var(--k-fg);
+  font-family: var(--ul-font, ui-sans-serif, system-ui, sans-serif);
+  font-size: 13px;
+  line-height: 20px;
+  letter-spacing: -.005em;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.morph { display: inline-grid; white-space: pre; font-kerning: none; }
+.word { grid-area: 1 / 1; display: inline-flex; }
+.letter {
+  display: inline-block;
+  transition: scale var(--k-snap-ms) var(--k-snap), opacity .2s ease, filter .22s ease;
+  transition-delay: calc(var(--i) * 12ms);
+}
+.word[data-new] .letter {
+  @starting-style { opacity: 0; filter: blur(5px); scale: .55; }
+}
+.word[data-out] .letter { opacity: 0; filter: blur(5px); scale: .55; transition: scale .2s cubic-bezier(.4, 0, 1, 1), opacity .13s ease, filter .15s ease; transition-delay: 0s; }
+
+.odometer { display: inline-flex; line-height: 1; font-variant-numeric: tabular-nums; }
+.wheel { display: inline-block; height: 1em; overflow: hidden; transition: opacity .3s; @starting-style { opacity: 0; } }
+.strip { display: grid; translate: 0 calc(var(--d) * -1em); transition: translate .6s var(--k-pop); }
+.strip > span { height: 1em; }
+
+/* The air the pieces fly in: the whole page, in front of everything, never in the way of a click. */
+.sheet { position: fixed; inset: 0; z-index: 2; width: 100%; height: 100%; display: block; pointer-events: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .letter, .word[data-out] .letter, .strip { transition: none; }
+}

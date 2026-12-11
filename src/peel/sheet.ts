@@ -1,4 +1,4 @@
-import { boxOf } from "./kit";
+import { boxOf } from "../playful/kit";
 import { Film } from "./film";
 import { Painter } from "./paint";
 import styles from "./peel.module.css";
