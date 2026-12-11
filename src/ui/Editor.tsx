@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { RangeSlider } from '@/components/liquid-glass/controls/RangeSlider'
 import { Glass, GlassKey } from '@/glass/Glass'
+import { PeelButton } from '@/peel/peel'
+import { Films } from '@/peel/films'
 import { fileUrl, native } from '@/lib/bridge'
 import { useBack } from '@/lib/back'
 import { refresh } from '@/lib/store'
@@ -110,11 +112,11 @@ export default function Editor({ item, onClose }: { item: MediaItem; onClose: ()
 
   return (
     <div role="dialog" aria-modal aria-label="Edit photo" data-theme="dark" className="screen fixed inset-0 z-50 flex flex-col bg-black text-white">
+      <Films>
       <header className="flex items-center gap-2 px-3 pt-[calc(var(--top)+8px)] pb-2">
         <GlassKey label="Close editor" round onClick={onClose}><Back /></GlassKey>
         <h1 className="flex-1 truncate pl-1 text-lg font-semibold">Edit</h1>
         {changed && <GlassKey className="chip-in !px-4" onClick={() => setEdit(START)}>Reset</GlassKey>}
-        <GlassKey className="key-solid" disabled={!img || !changed || saving} onClick={save}>{saving ? 'Saving…' : 'Save copy'}</GlassKey>
       </header>
       <div className="relative grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] place-items-center p-3">
         {failed ? <p className="text-sm text-white/70">This photo can’t be edited.</p>
@@ -177,7 +179,10 @@ export default function Editor({ item, onClose }: { item: MediaItem; onClose: ()
             <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`relative flex min-h-12 flex-1 items-center justify-center gap-1.5 rounded-full text-sm font-semibold ${tab === k ? 'text-white' : 'text-white/70'}`}>{icon()}{name}</button>
           ))}
         </Glass>
+        {/* Brand-new button: it wears a protective film that can be peeled off by its tab. */}
+        <div className="mt-1"><PeelButton label={saving ? 'Saving…' : 'Save copy'} disabled={!img || !changed || saving} onPress={save} /></div>
       </div>
+      </Films>
     </div>
   )
 }

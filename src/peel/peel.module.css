@@ -1,0 +1,46 @@
+.button {
+  --spring: linear(0, 0.0236, 0.0855, 0.1735, 0.2771, 0.3878, 0.4988, 0.6052, 0.7031, 0.7903, 0.8655, 0.9282, 0.9788, 1.0178, 1.0464, 1.0658, 1.0775, 1.0828, 1.0831, 1.0796, 1.0733, 1.0652, 1.0562, 1.0469, 1.0378, 1.0292, 1.0214, 1.0145, 1.0087, 1.004, 1.0002, 0.9973, 0.9953, 0.994, 0.9933, 0.993, 0.9932, 0.9936, 0.9942, 0.9949, 0.9957, 0.9964, 0.9972, 0.9979, 1);
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 220px;
+  height: 84px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: linear-gradient(#4f7bff, #2b59ea);
+  color: #fff;
+  font-family: var(--ul-font, ui-sans-serif, system-ui, sans-serif);
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -.2px;
+  cursor: pointer;
+  /* A thin darker line round the edge, as on Flo's Save button; the film is cut just inside it. */
+  --rim: inset 0 0 0 1.5px #2443b5;
+  box-shadow: var(--rim), inset 0 2.5px 0 -1px rgba(255, 255, 255, .22), 0 1px 1px rgba(20, 30, 80, .14), 0 8px 18px -8px rgba(42, 88, 233, .55);
+  transition: scale .55s var(--spring), box-shadow .3s ease;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+}
+.button[data-pressed] { scale: .965; box-shadow: var(--rim), inset 0 2.5px 0 -1px rgba(255, 255, 255, .22), 0 1px 1px rgba(20, 30, 80, .14), 0 4px 9px -5px rgba(42, 88, 233, .5); transition: scale .12s cubic-bezier(.3, .7, .4, 1), box-shadow .12s ease; }
+/* The first look, with no line round the edge: only a light catch along the top and a darker one along the bottom. */
+.button[data-plain] { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .26), inset 0 -1px 0 rgba(12, 30, 120, .22), 0 1px 1px rgba(20, 30, 80, .14), 0 8px 18px -8px rgba(42, 88, 233, .55); }
+.button[data-plain][data-pressed] { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .26), inset 0 -1px 0 rgba(12, 30, 120, .22), 0 1px 1px rgba(20, 30, 80, .14), 0 4px 9px -5px rgba(42, 88, 233, .5); }
+.button:focus-visible { outline: 2px solid #2b59ea; outline-offset: 4px; }
+
+/* The films' canvas when their room is a card and not the page: it fills the card, in front of all that is in it. */
+.room { position: absolute; inset: 0; z-index: 3; display: block; width: 100%; height: 100%; border-radius: 28px; pointer-events: none; }
+
+/* The pointer over film that can be taken hold of, and while holding it: over everything, the button included. */
+.reach, .reach * { cursor: grab !important; }
+.holding, .holding * { cursor: grabbing !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  .button, .button[data-pressed] { transition: none; }
+}
+
+/* MOMENTO: sized for a phone's editor, and a visible resting state while there is nothing to save. */
+.button { width: 208px; height: 60px; flex-shrink: 0; font-size: 18px; }
+.button:disabled { filter: saturate(.35) brightness(.7); cursor: default; }
