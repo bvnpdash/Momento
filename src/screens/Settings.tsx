@@ -6,13 +6,13 @@ import { Switch } from '@/components/liquid-glass/controls/Switch'
 import { GlassSelect } from '@/components/liquid-glass/glass-select'
 import { native, isDevice, type UpdateInfo } from '@/lib/bridge'
 import { checkNow, getInstalled, installNow, useUpdate, type Installed } from '@/lib/update'
-import { getState, importBackup, refresh, update, useStore } from '@/lib/store'
+import { getState, refresh, update, useStore } from '@/lib/store'
 import type { Settings } from '@/lib/types'
 import { Page } from '@/ui/common'
 import { AboutScreen, VERSION } from './About'
 import { PrivacyScreen } from './Privacy'
 import { formatSize } from '@/lib/logic'
-import { say } from '@/ui/actions'
+import { restoreBackup, say } from '@/ui/actions'
 
 const set = (patch: Partial<Settings>) => update((m) => ({ settings: { ...m.settings, ...patch } }))
 
@@ -114,12 +114,7 @@ export function SettingsScreen({ onBack, onChangePin }: { onBack: () => void; on
             const r = await native.exportBackup({ text, name: `momento-backup-${new Date().toLocaleDateString('en-CA')}.json` }).catch(() => null)
             say(r?.done ? 'Backup saved' : r ? 'Backup cancelled' : 'Available in the Android app')
           }} />
-          <NavRow label="Import" hint="Adds to what you already have." onClick={async () => {
-            const r = await native.importBackup().catch(() => null)
-            if (!r) return say('Available in the Android app')
-            if (!r.text) return
-            try { importBackup(r.text); say('Backup added') } catch { say('That file is not a MOMENTO backup') }
-          }} />
+          <NavRow label="Import" hint="Adds to what you already have." onClick={restoreBackup} />
         </Group>
 
         <Group title="Storage">

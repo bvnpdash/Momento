@@ -55,3 +55,8 @@ button:focus-visible { outline: 2px solid #3291ff; outline-offset: 2px; }
 .peel-save { display: flex; justify-content: center; margin: 4px 0 0; padding: 0; border: 0; min-width: 0; }
 .peel-save button { width: 208px; height: 60px; flex-shrink: 0; font-size: 18px; }
 .peel-save button:disabled { filter: saturate(.35) brightness(.7); cursor: default; }
+
+/* The Albums screen's liquid plus. Its box leaves room for the pill above the button, over the cards, so only the
+   button itself and an open pill take touches. */
+.albums-plus { position: absolute; left: 50%; bottom: -10px; z-index: 2; translate: -50% 0; pointer-events: none; }
+.albums-plus button[aria-expanded] { pointer-events: auto; }

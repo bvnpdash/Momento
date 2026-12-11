@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { toast } from '@/components/liquid-glass/glass-toast'
 import { native } from '@/lib/bridge'
-import { addToAlbum, createAlbum, forget, markTrashed, restore, trash, useStore } from '@/lib/store'
+import { addToAlbum, createAlbum, forget, markTrashed, restore, trash, useStore, importBackup } from '@/lib/store'
 import type { MediaItem } from '@/lib/types'
 import { Prompt, Sheet } from './common'
 import { Plus } from './icons'
@@ -66,4 +66,11 @@ export function AlbumPicker({ ids, from, dark, onClose }: { ids: string[]; from?
       <Prompt open={creating} title="New Album" label="Album name" action="Create" onClose={() => setCreating(false)} onSubmit={(name) => { const id = createAlbum(name); addToAlbum(id, ids, from); done(name) }} />
     </>
   )
+}
+
+export async function restoreBackup() {
+  const r = await native.importBackup().catch(() => null)
+  if (!r) return say('Available in the Android app')
+  if (!r.text) return
+  try { importBackup(r.text); say('Backup added') } catch { say('That file is not a MOMENTO backup') }
 }

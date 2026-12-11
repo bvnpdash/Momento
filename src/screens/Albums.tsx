@@ -1,10 +1,12 @@
 import { useMemo, useState } from 'react'
-import { Glass, GlassKey } from '@/glass/Glass'
+import { Glass } from '@/glass/Glass'
 import { inSmartAlbum, sortItems, type SmartAlbum } from '@/lib/logic'
+import { LiquidPlus } from '@/liquid-plus/liquid-plus'
 import { createAlbum, useStore } from '@/lib/store'
 import type { MediaItem } from '@/lib/types'
+import { restoreBackup } from '@/ui/actions'
 import { Empty, Prompt } from '@/ui/common'
-import { Albums, EyeOff, Plus, Storage, Trash } from '@/ui/icons'
+import { Albums, EyeOff, Storage, Trash } from '@/ui/icons'
 import { Thumb } from '@/ui/Thumb'
 
 export type AlbumRef = { type: 'smart'; id: SmartAlbum | 'favourites' } | { type: 'custom'; id: string }
@@ -45,6 +47,11 @@ export function AlbumsScreen({ library, onOpen, onTrash, onHidden, onCleanup }: 
   const [creating, setCreating] = useState(false)
   const newest = useMemo(() => sortItems(library, 'newest'), [library])
   const favs = new Set(meta.favourites)
+  // The pill takes the opposite tone to the page, so it stands out from it (black on black would vanish).
+  const theme = meta.settings.theme
+  const dark = theme === 'dark' || (theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches)
+  // In the order of the icons in `liquid-plus/shared.tsx`.
+  const actions = [() => setCreating(true), restoreBackup, onCleanup, onTrash]
   const byId = new Map(newest.map((i) => [i.id, i]))
   return (
     <div className="scroller h-full overflow-y-auto px-4 pt-[calc(var(--top)+24px)] pb-[calc(110px+var(--bottom))]">
@@ -55,9 +62,10 @@ export function AlbumsScreen({ library, onOpen, onTrash, onHidden, onCleanup }: 
           return <Card key={id} name={name} count={list.length} cover={list[0]} onClick={() => onOpen({ type: 'smart', id })} />
         })}
       </div>
-      <div className="mt-8 flex items-center justify-between">
+      <div className="relative mt-8 flex h-14 items-center">
         <h2 className="text-lg font-semibold">My albums</h2>
-        <GlassKey onClick={() => setCreating(true)}><Plus />New</GlassKey>
+        {/* Centred, because the pill is wider than the button and would run off the screen from the edge. */}
+        <div className="albums-plus"><LiquidPlus tone={dark ? 'light' : 'dark'} onAction={(i) => void actions[i]?.()} /></div>
       </div>
       {meta.albums.length ? (
         <div className="mt-4 grid grid-cols-2 gap-3 min-[600px]:grid-cols-4">
